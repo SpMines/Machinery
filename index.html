@@ -1,0 +1,930 @@
+<!DOCTYPE html>
+<html>
+<head>
+<base target="_top">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Jost:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --white:#ffffff; --ink:#1a1a1f; --muted:#6b6b76; --line:#e2e2e8; --band:#f6f6f9;
+    --green:#2e7d32; --greenbg:#e6f4ea;
+    --amber:#8a6d00; --amberbg:#fff4d6;
+    --red:#b3261e;   --redbg:#fde8e6;
+    --blue:#1a5fb4;  --bluebg:#e8f0fe;
+    --grey:#5f6368;  --greybg:#eef0f2;
+    --shadow:0 1px 3px rgba(0,0,0,.06),0 1px 2px rgba(0,0,0,.04);
+  }
+  *{box-sizing:border-box;font-family:'Jost',sans-serif;margin:0;padding:0}
+  body{background:var(--white);color:var(--ink);font-size:14px;line-height:1.5}
+  .wrap{width:90vw;max-width:1400px;margin:0 auto;padding:18px 0 60px}
+  header.top{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:14px 0;border-bottom:2px solid var(--ink);margin-bottom:16px;flex-wrap:wrap}
+  header.top h1{font-weight:700;font-size:20px;letter-spacing:.5px}
+  .search{flex:1;min-width:220px;max-width:420px;display:flex;gap:8px}
+  .search input{flex:1;padding:9px 12px;border:1px solid var(--line);border-radius:8px;font-size:14px}
+  nav.tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:20px}
+  nav.tabs button{padding:8px 14px;border:1px solid var(--line);background:var(--white);border-radius:20px;cursor:pointer;font-weight:500;font-size:13px;color:var(--muted)}
+  nav.tabs button.active{background:var(--ink);color:#fff;border-color:var(--ink)}
+  .btn{padding:8px 14px;border:1px solid var(--ink);background:var(--ink);color:#fff;border-radius:8px;cursor:pointer;font-weight:500;font-size:13px}
+  .btn.ghost{background:#fff;color:var(--ink)}
+  .btn.sm{padding:5px 10px;font-size:12px}
+  .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:12px;margin-bottom:22px}
+  .card{border:1px solid var(--line);border-radius:12px;padding:14px 16px;box-shadow:var(--shadow);background:#fff}
+  .card .k{font-size:12px;color:var(--muted);font-weight:500;text-transform:uppercase;letter-spacing:.4px}
+  .card .v{font-size:26px;font-weight:700;margin-top:4px}
+  .card.warn .v{color:var(--amber)} .card.bad .v{color:var(--red)} .card.ok .v{color:var(--green)} .card.info .v{color:var(--blue)}
+  .section{margin-bottom:26px}
+  .section h2{font-size:15px;font-weight:600;margin-bottom:10px;padding-bottom:6px;border-bottom:1px solid var(--line)}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{background:var(--band);font-weight:600;color:var(--muted);text-transform:uppercase;font-size:11px;letter-spacing:.4px}
+  tr:hover td{background:#fafafd}
+  .pill{display:inline-block;padding:2px 9px;border-radius:12px;font-size:11px;font-weight:600}
+  .pill.green{background:var(--greenbg);color:var(--green)} .pill.amber{background:var(--amberbg);color:var(--amber)}
+  .pill.red{background:var(--redbg);color:var(--red)} .pill.grey{background:var(--greybg);color:var(--grey)} .pill.blue{background:var(--bluebg);color:var(--blue)}
+  .link{color:var(--blue);cursor:pointer;text-decoration:none;font-weight:500}
+  .link:hover{text-decoration:underline}
+  .empty{color:var(--muted);padding:18px;text-align:center;font-style:italic}
+  .row{display:flex;gap:14px;flex-wrap:wrap}
+  .col{flex:1;min-width:260px}
+  label.f{display:block;font-size:12px;color:var(--muted);font-weight:500;margin:10px 0 3px}
+  input.f,select.f,textarea.f{width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:8px;font-size:13px}
+  textarea.f{min-height:64px;resize:vertical}
+  .modal-bg{position:fixed;inset:0;background:rgba(0,0,0,.35);display:none;align-items:flex-start;justify-content:center;padding:40px 16px;overflow:auto;z-index:50}
+  .modal-bg.show{display:flex}
+  .modal{background:#fff;border-radius:14px;width:100%;max-width:640px;padding:22px;box-shadow:0 10px 40px rgba(0,0,0,.2)}
+  .modal h3{font-size:17px;font-weight:600;margin-bottom:4px}
+  .modal .close{float:right;cursor:pointer;color:var(--muted);font-size:20px;line-height:1}
+  .chkitem{border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:10px}
+  .chkitem .q{font-weight:500;margin-bottom:8px}
+  .chkitem.abn{border-color:var(--red);background:var(--redbg)}
+  .kv{display:grid;grid-template-columns:180px 1fr;gap:6px 14px;font-size:13px}
+  .kv .kk{color:var(--muted);font-weight:500}
+  .toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:var(--ink);color:#fff;padding:11px 18px;border-radius:8px;font-size:13px;opacity:0;transition:.3s;z-index:99}
+  .toast.show{opacity:1}
+  .loader{text-align:center;padding:60px;color:var(--muted);font-weight:600;letter-spacing:2px;animation:pulse 1.2s infinite}
+  @keyframes pulse{0%,100%{opacity:.4}50%{opacity:1}}
+  .subtabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px}
+  .subtabs button{padding:5px 11px;border:1px solid var(--line);background:#fff;border-radius:14px;cursor:pointer;font-size:12px;color:var(--muted)}
+  .subtabs button.active{background:var(--band);color:var(--ink);font-weight:600}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <h1>ASSET CONTROL CENTER</h1>
+    <div class="search">
+      <input id="q" placeholder="Search asset / issue / bill / task / vendor..." onkeydown="if(event.key==='Enter')doSearch()">
+      <button class="btn" onclick="doSearch()">Search</button>
+    </div>
+  </header>
+
+  <nav class="tabs" id="tabs">
+    <button data-t="dashboard" class="active" onclick="go('dashboard')">Dashboard</button>
+    <button data-t="today" onclick="go('today')">Today's Work</button>
+    <button data-t="assets" onclick="go('assets')">Assets</button>
+    <button data-t="issues" onclick="go('issues')">Issues / Breakdowns</button>
+    <button data-t="bills" onclick="go('bills')">Bills</button>
+    <button data-t="manage" onclick="go('manage')">Manage</button>
+  </nav>
+
+  <div id="view"><div class="loader">LOADING</div></div>
+</div>
+
+<!-- generic modal -->
+<div class="modal-bg" id="modalBg"><div class="modal" id="modalBox"></div></div>
+<div class="toast" id="toast"></div>
+
+<script>
+/* ------- tiny helpers ------- */
+var LOOKUPS = null, CURRENT = 'dashboard';
+function $(id){return document.getElementById(id);}
+function esc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
+function toast(m){var t=$('toast');t.textContent=m;t.classList.add('show');setTimeout(function(){t.classList.remove('show');},2600);}
+function openModal(html){$('modalBox').innerHTML=html;$('modalBg').classList.add('show');}
+function closeModal(){$('modalBg').classList.remove('show');}
+$('modalBg').addEventListener('click',function(e){if(e.target===this)closeModal();});
+function money(n){n=Number(n)||0;return '\u20B9'+n.toLocaleString('en-IN');}
+
+function statusPill(s){
+  s=String(s||'').trim();var c='grey';
+  if(/done|active|normal|paid/i.test(s))c='green';
+  else if(/pending|expiring|maintenance|repair|progress|partial/i.test(s))c='amber';
+  else if(/overdue|breakdown|expired|open|abnormal|unpaid|not ok/i.test(s))c='red';
+  else if(/hold|recorded|inactive/i.test(s))c='grey';
+  return '<span class="pill '+c+'">'+esc(s||'-')+'</span>';
+}
+
+/* run wrapper */
+function run(fn,args,cb){
+  google.script.run.withSuccessHandler(cb).withFailureHandler(function(e){
+    $('view').innerHTML='<div class="empty">Error: '+esc(e.message)+'</div>';toast('Error: '+e.message);
+  })[fn].apply(google.script.run,args||[]);
+}
+
+function go(tab){
+  CURRENT=tab;
+  Array.prototype.forEach.call(document.querySelectorAll('#tabs button'),function(b){b.classList.toggle('active',b.dataset.t===tab);});
+  $('view').innerHTML='<div class="loader">LOADING</div>';
+  if(tab==='dashboard')loadDashboard();
+  else if(tab==='today')loadToday();
+  else if(tab==='assets')loadAssets();
+  else if(tab==='issues')loadIssues();
+  else if(tab==='bills')loadBills();
+  else if(tab==='manage')loadManage();
+}
+
+/* ---------------- DASHBOARD ---------------- */
+function loadDashboard(){
+  run('api_dashboard',[],function(d){
+    var cards=[
+      ['Total Assets',d.totalAssets,''],['Active',d.activeAssets,'ok'],
+      ['Tasks Today',d.tasksToday,'info'],['Pending',d.pending,'warn'],['Overdue',d.overdue,'bad'],
+      ['Open Issues',d.openIssues,'warn'],['Open Breakdowns',d.openBreakdowns,'bad'],
+      ['Under Maintenance',d.underMaintenance,'warn'],
+      ['Warranty Expiring',d.warrantyExpiring,'warn'],['Warranty Expired',d.warrantyExpired,'bad'],
+      ['Pending Bills',d.pendingBills,'warn'],['Unpaid Amount',money(d.unpaidAmount),'bad'],
+      ['This Month Expense',money(d.monthExpense),'info']
+    ];
+    var h='<div class="cards">'+cards.map(function(c){
+      return '<div class="card '+(c[2]||'')+'"><div class="k">'+c[0]+'</div><div class="v">'+esc(c[1])+'</div></div>';
+    }).join('')+'</div>';
+
+    h+='<div class="section"><h2>Recent Issues</h2>'+issueTable(d.recentIssues)+'</div>';
+
+    if(d.repeatBreakdowns&&d.repeatBreakdowns.length){
+      h+='<div class="section"><h2>Repeated Breakdowns</h2><table><tr><th>Asset</th><th>Breakdowns</th></tr>'+
+        d.repeatBreakdowns.map(function(r){return '<tr><td><a class="link" onclick="assetDetail(\''+r.assetId+'\')">'+esc(r.assetId)+'</a></td><td>'+r.breakdowns+'</td></tr>';}).join('')+'</table></div>';
+    }
+    if(d.expenseTrend&&d.expenseTrend.length){
+      h+='<div class="section"><h2>Expense Trend (6 mo)</h2><table><tr>'+
+        d.expenseTrend.map(function(t){return '<th>'+esc(t.month)+'</th>';}).join('')+'</tr><tr>'+
+        d.expenseTrend.map(function(t){return '<td>'+money(t.total)+'</td>';}).join('')+'</tr></table></div>';
+    }
+    $('view').innerHTML=h;
+  });
+}
+
+/* ---------------- TODAY'S WORK ---------------- */
+function loadToday(){
+  run('api_todaysWork',[],function(rows){
+    if(!rows.length){$('view').innerHTML='<div class="empty">No pending or overdue tasks. All clear.</div>';return;}
+    var h='<div class="section"><h2>Today &amp; Overdue ('+rows.length+')</h2><table><tr><th>Asset</th><th>Type</th><th>Location</th><th>Task</th><th>Freq</th><th>Planned</th><th>Doer</th><th>Status</th><th></th></tr>';
+    rows.forEach(function(r){
+      h+='<tr>'+
+        '<td><a class="link" onclick="assetDetail(\''+esc(r.assetId)+'\')">'+esc(r.assetId||'-')+'</a></td>'+
+        '<td>'+esc(r.assetType)+'</td><td>'+esc(r.location)+'</td><td>'+esc(r.task)+'</td>'+
+        '<td>'+esc(r.frequency)+'</td><td>'+esc(r.plannedDate)+(r.overdue?' <span class="pill red">OVERDUE</span>':'')+'</td>'+
+        '<td>'+esc(r.doer)+'</td><td>'+statusPill(r.status)+'</td>'+
+        '<td><button class="btn sm" onclick=\'startChecklist('+JSON.stringify(r)+')\'>Start</button></td></tr>';
+    });
+    h+='</table></div>';
+    $('view').innerHTML=h;
+  });
+}
+
+/* ---------------- CHECKLIST EXECUTION ---------------- */
+function startChecklist(task){
+  run('api_checklistFor',[task.assetType,task.frequency],function(items){
+    if(!items.length){
+      openModal('<span class="close" onclick="closeModal()">&times;</span><h3>No checklist</h3>'+
+        '<p style="color:var(--muted);margin:8px 0 14px">No checklist items defined for type "'+esc(task.assetType||'?')+'". You can still mark the task done.</p>'+
+        '<button class="btn" onclick=\'finishChecklist('+JSON.stringify(task)+',[])\'>Mark Task Done</button>');
+      return;
+    }
+    var h='<span class="close" onclick="closeModal()">&times;</span>'+
+      '<h3>'+esc(task.task)+'</h3><p style="color:var(--muted);margin-bottom:14px">'+esc(task.assetId)+' &middot; '+esc(task.assetType)+' &middot; '+esc(task.location||'')+'</p><div id="chkList">';
+    items.forEach(function(it,i){
+      h+='<div class="chkitem" data-item="'+esc(it['Item ID'])+'" data-rt="'+esc(it['Response Type'])+'" data-mn="'+esc(it['Minimum Value'])+'" data-mx="'+esc(it['Maximum Value'])+'">'+
+         '<div class="q">'+(i+1)+'. '+esc(it['Question'])+(it['Unit']?(' ('+esc(it['Unit'])+')'):'')+'</div>'+
+         responseInput(it,i)+
+         '<input class="f rem" style="margin-top:6px" placeholder="Remark (optional)">'+
+         '</div>';
+    });
+    h+='</div><label class="f"><input type="checkbox" id="autoIssue" checked> Auto-raise issue for abnormal answers</label>'+
+       '<div style="margin-top:14px;display:flex;gap:8px"><button class="btn" onclick=\'finishChecklist('+JSON.stringify(task)+')\'>Save &amp; Complete</button>'+
+       '<button class="btn ghost" onclick="closeModal()">Cancel</button></div>';
+    openModal(h);
+  });
+}
+function responseInput(it){
+  var rt=String(it['Response Type']||'').trim();
+  if(rt==='Numeric Reading') return '<input class="f resp" type="number" step="any" placeholder="reading">';
+  if(rt==='OK / NOT OK') return sel(['OK','NOT OK']);
+  if(rt==='Yes / No') return sel(['Yes','No']);
+  if(rt==='Done / Not Done') return sel(['Done','Not Done']);
+  if(rt==='Date') return '<input class="f resp" type="date">';
+  if(rt==='Time') return '<input class="f resp" type="time">';
+  return '<input class="f resp" placeholder="answer">';
+  function sel(opts){return '<select class="f resp"><option value="">-- select --</option>'+opts.map(function(o){return '<option>'+o+'</option>';}).join('')+'</select>';}
+}
+function finishChecklist(task,forceEmpty){
+  var answers=[];
+  if(!forceEmpty){
+    Array.prototype.forEach.call(document.querySelectorAll('#chkList .chkitem'),function(el){
+      var resp=el.querySelector('.resp'); var rem=el.querySelector('.rem');
+      var rt=el.dataset.rt; var val=resp?resp.value:'';
+      if(val===''&&(!rem||rem.value==='')) return; // skip blank
+      var a={itemId:el.dataset.item,remarks:rem?rem.value:''};
+      if(rt==='Numeric Reading'){a.numeric=val;} else {a.response=val;}
+      answers.push(a);
+    });
+  }
+  var payload={assetId:task.assetId,taskId:task.taskId,plannedDate:task.plannedDate,doer:task.doer,
+    answers:answers,autoIssue:$('autoIssue')?$('autoIssue').checked:false,markDone:true};
+  toast('Saving...');
+  run('api_saveChecklist',[payload],function(res){
+    closeModal();
+    var msg='Saved '+res.saved+' answer(s).';
+    if(res.issues&&res.issues.length)msg+=' Raised '+res.issues.length+' issue(s): '+res.issues.join(', ');
+    toast(msg);
+    if(CURRENT==='today')loadToday(); else if(CURRENT==='dashboard')loadDashboard();
+  });
+}
+
+/* ---------------- ASSETS ---------------- */
+function loadAssets(){
+  run('api_assetList',[],function(rows){
+    var head='<div class="section"><div style="display:flex;justify-content:space-between;align-items:center"><h2 style="border:0">Assets ('+rows.length+')</h2><button class="btn sm" onclick="openAddMachine()">+ Add Machine</button></div>';
+    if(!rows.length){$('view').innerHTML=head+'<div class="empty">No machines yet. Click "+ Add Machine" to add one.</div></div>';return;}
+    var h=head+'<table><tr><th>ID</th><th>Name</th><th>Type</th><th>Location</th><th>Status</th><th>Warranty</th><th>Guarantee</th><th>Criticality</th></tr>';
+    rows.forEach(function(r){
+      h+='<tr><td><a class="link" onclick="assetDetail(\''+esc(r.assetId)+'\')">'+esc(r.assetId)+'</a></td>'+
+        '<td>'+esc(r.name)+'</td><td>'+esc(r.type)+'</td><td>'+esc(r.location)+'</td>'+
+        '<td>'+statusPill(r.status)+'</td><td>'+statusPill(r.warranty)+'</td><td>'+statusPill(r.guarantee||'-')+'</td><td>'+esc(r.criticality||'-')+'</td></tr>';
+    });
+    $('view').innerHTML=h+'</table></div>';
+  });
+}
+
+/* ---- Add / Edit Machine ---- */
+function openAddMachine(){
+  var types=(LOOKUPS.assetTypes||[]).map(function(o){return '<option>'+esc(o)+'</option>';}).join('');
+  var crit=(LOOKUPS.criticality||[]).map(function(o){return '<option'+(o==='Medium'?' selected':'')+'>'+esc(o)+'</option>';}).join('');
+  openModal('<span class="close" onclick="closeModal()">&times;</span><h3>Add Machine</h3>'+
+    '<p style="color:var(--muted);margin-bottom:10px">Asset ID auto-generates (AST-xxx).</p>'+
+    '<div class="row"><div class="col"><label class="f">Machine Name</label><input class="f" id="mName"></div>'+
+    '<div class="col"><label class="f">Type</label><select class="f" id="mType">'+types+'</select></div></div>'+
+    '<div class="row"><div class="col"><label class="f">Location</label><input class="f" id="mLoc"></div>'+
+    '<div class="col"><label class="f">Criticality</label><select class="f" id="mCrit">'+crit+'</select></div></div>'+
+    '<div class="row"><div class="col"><label class="f">Make</label><input class="f" id="mMake"></div>'+
+    '<div class="col"><label class="f">Model</label><input class="f" id="mModel"></div></div>'+
+    '<div class="row"><div class="col"><label class="f">Serial / Tag</label><input class="f" id="mSerial"></div>'+
+    '<div class="col"><label class="f">Vendor</label><input class="f" id="mVendor"></div></div>'+
+    '<div class="row"><div class="col"><label class="f">Install Date</label><input class="f" id="mInstall" type="date"></div>'+
+    '<div class="col"><label class="f">Purchase Cost</label><input class="f" id="mCost" type="number" step="any"></div></div>'+
+    '<hr style="margin:12px 0;border:none;border-top:1px solid var(--line)"><b style="font-size:13px">Warranty</b>'+
+    '<div class="row"><div class="col"><label class="f">Warranty Start</label><input class="f" id="mWStart" type="date"></div>'+
+    '<div class="col"><label class="f">Warranty End</label><input class="f" id="mWEnd" type="date"></div></div>'+
+    '<label class="f">Warranty Provider</label><input class="f" id="mWProv">'+
+    '<b style="font-size:13px">Guarantee</b>'+
+    '<div class="row"><div class="col"><label class="f">Guarantee Start</label><input class="f" id="mGStart" type="date"></div>'+
+    '<div class="col"><label class="f">Guarantee End</label><input class="f" id="mGEnd" type="date"></div></div>'+
+    '<label class="f">Guarantee Provider</label><input class="f" id="mGProv">'+
+    '<div style="margin-top:14px"><button class="btn" id="mBtn" onclick="saveMachine()">Save Machine</button></div>');
+}
+function saveMachine(){
+  var o={name:$('mName').value,type:$('mType').value,location:$('mLoc').value,criticality:$('mCrit').value,
+    make:$('mMake').value,model:$('mModel').value,serial:$('mSerial').value,vendor:$('mVendor').value,
+    installDate:$('mInstall').value,purchaseCost:$('mCost').value,
+    warrantyStart:$('mWStart').value,warrantyEnd:$('mWEnd').value,warrantyProvider:$('mWProv').value,
+    guaranteeStart:$('mGStart').value,guaranteeEnd:$('mGEnd').value,guaranteeProvider:$('mGProv').value};
+  if(!o.name){toast('Machine name required');return;}
+  $('mBtn').disabled=true;$('mBtn').textContent='Saving...';
+  run('api_addAsset',[o],function(id){closeModal();toast('Machine '+id+' added');loadAssets();});
+}
+function openEditWarranty(id,o){
+  openModal('<span class="close" onclick="closeModal()">&times;</span><h3>Edit Warranty / Guarantee &middot; '+esc(id)+'</h3>'+
+    '<b style="font-size:13px">Warranty</b>'+
+    '<div class="row"><div class="col"><label class="f">Start</label><input class="f" id="eWS" type="date" value="'+esc(o['Warranty Start']||'')+'"></div>'+
+    '<div class="col"><label class="f">End</label><input class="f" id="eWE" type="date" value="'+esc(o['Warranty End']||'')+'"></div></div>'+
+    '<label class="f">Provider</label><input class="f" id="eWP" value="'+esc(o['Warranty Provider']||'')+'">'+
+    '<b style="font-size:13px">Guarantee</b>'+
+    '<div class="row"><div class="col"><label class="f">Start</label><input class="f" id="eGS" type="date" value="'+esc(o['Guarantee Start']||'')+'"></div>'+
+    '<div class="col"><label class="f">End</label><input class="f" id="eGE" type="date" value="'+esc(o['Guarantee End']||'')+'"></div></div>'+
+    '<label class="f">Provider</label><input class="f" id="eGP" value="'+esc(o['Guarantee Provider']||'')+'">'+
+    '<div style="margin-top:14px"><button class="btn" onclick="saveWarranty(\''+esc(id)+'\')">Save</button></div>');
+}
+function saveWarranty(id){
+  var patch={'Warranty Start':$('eWS').value,'Warranty End':$('eWE').value,'Warranty Provider':$('eWP').value,
+    'Guarantee Start':$('eGS').value,'Guarantee End':$('eGE').value,'Guarantee Provider':$('eGP').value};
+  run('api_updateAsset',[id,patch],function(){closeModal();toast('Warranty/Guarantee updated');assetDetail(id);});
+}
+
+function assetDetail(id){
+  $('view').innerHTML='<div class="loader">LOADING</div>';
+  run('api_assetDetail',[id],function(d){
+    if(!d){$('view').innerHTML='<div class="empty">Asset not found.</div>';return;}
+    var o=d.overview,rel=d.reliability;
+    var h='<button class="btn ghost sm" onclick="go(\'assets\')">&larr; Back</button>'+
+      '<div class="section" style="margin-top:12px"><h2>'+esc(o['Asset ID'])+' &middot; '+esc(o['Asset Name']||'')+'</h2>'+
+      '<div class="row"><div class="col"><div class="kv">'+
+      kv('Type',o['Asset Type'])+kv('Category',o['Category'])+kv('Location',o['Current Location']||o['Location'])+
+      kv('Status',o['Current Status'])+kv('Criticality',o['Criticality'])+kv('Vendor',o['Vendor'])+
+      '</div></div><div class="col"><div class="kv">'+
+      kv('Warranty',(o['Warranty Status']||'')+(o['Warranty End']?(' (till '+o['Warranty End']+')'):''))+
+      kv('Guarantee',(o['Guarantee Status']||'')+(o['Guarantee End']?(' (till '+o['Guarantee End']+')'):''))+
+      kv('Installed',rel.installDate)+kv('Days Since Install',rel.daysSinceInstall)+
+      kv('Breakdowns',rel.breakdownCount)+kv('Last Breakdown',rel.lastBreakdownDate||'-')+
+      kv('Days Since Last BD',rel.daysSinceLastBreakdown)+kv('Avg Days Between BD',rel.avgDaysBetweenBreakdowns||'-')+
+      kv('Total Spend',money(d.totalCost))+
+      '</div></div></div></div>';
+
+    h+='<div class="row" style="margin-bottom:14px">'+
+       '<button class="btn sm" onclick=\'openMaint("'+esc(id)+'")\'>+ Maintenance</button>'+
+       '<button class="btn sm" onclick=\'openMove("'+esc(id)+'")\'>+ Movement</button>'+
+       '<button class="btn sm" onclick=\'openBill("'+esc(id)+'")\'>+ Bill</button>'+
+       '<button class="btn sm ghost" onclick=\'openIssue("'+esc(id)+'")\'>+ Issue</button>'+
+       '<button class="btn sm ghost" onclick=\'openEditWarranty("'+esc(id)+'",'+JSON.stringify(o)+')\'>Edit Warranty/Guarantee</button></div>';
+
+    h+=histSection('Checklist History',d.checklist,['Actual DateTime','Question','Response','Numeric Reading','Result','Issue ID']);
+    h+=histSection('Issues',d.issues,['Issue ID','Detected DateTime','Issue Type','Problem','Severity','Status']);
+    h+=histSection('Maintenance',d.maintenance,['History ID','Event Date','Event Type','Description','Cost','Bill ID']);
+    h+=histSection('Movement',d.movement,['Movement ID','Movement Date','From Location','To Location','Reason']);
+    h+=histSection('Bills',d.bills,['Bill ID','Invoice Date','Vendor','Total Amount','Payment Status','Drive File URL']);
+    $('view').innerHTML=h;
+  });
+}
+function kv(k,v){return '<div class="kk">'+esc(k)+'</div><div>'+esc(v||'-')+'</div>';}
+function histSection(title,rows,cols){
+  var h='<div class="section"><h2>'+esc(title)+' ('+(rows?rows.length:0)+')</h2>';
+  if(!rows||!rows.length){return h+'<div class="empty">None.</div></div>';}
+  h+='<table><tr>'+cols.map(function(c){return '<th>'+esc(c)+'</th>';}).join('')+'</tr>';
+  rows.forEach(function(r){
+    h+='<tr>'+cols.map(function(c){
+      var v=r[c]||'';
+      if(c==='Result'||c==='Status'||c==='Payment Status')return '<td>'+statusPill(v)+'</td>';
+      if(c==='Drive File URL'&&v)return '<td><a class="link" href="'+esc(v)+'" target="_blank">view</a></td>';
+      if((c==='Cost'||c==='Total Amount')&&v!=='')return '<td>'+money(v)+'</td>';
+      return '<td>'+esc(v)+'</td>';
+    }).join('')+'</tr>';
+  });
+  return h+'</table></div>';
+}
+
+/* ---------------- ISSUES ---------------- */
+function loadIssues(){
+  run('api_openIssues',[],function(rows){
+    var h='<div class="section"><h2>Open Issues ('+rows.length+')</h2>'+issueTable(rows,true)+'</div>';
+    $('view').innerHTML=h;
+  });
+}
+function issueTable(rows,actions){
+  if(!rows||!rows.length)return '<div class="empty">No open issues.</div>';
+  var h='<table><tr><th>ID</th><th>Asset</th><th>Type</th><th>Problem</th><th>Severity</th><th>Lvl</th><th>Status</th><th>Assigned</th>'+(actions?'<th></th>':'')+'</tr>';
+  rows.forEach(function(r){
+    h+='<tr><td>'+esc(r['Issue ID'])+'</td>'+
+      '<td><a class="link" onclick="assetDetail(\''+esc(r['Asset ID'])+'\')">'+esc(r['Asset ID'])+'</a></td>'+
+      '<td>'+esc(r['Issue Type'])+'</td><td>'+esc(r['Problem'])+'</td>'+
+      '<td>'+esc(r['Severity'])+'</td><td>'+esc(r['Escalation Level']||'0')+'</td><td>'+statusPill(r['Status'])+(String(r['Needs Bill']).toLowerCase()==='yes'?' <span class="pill amber">needs bill</span>':'')+'</td><td>'+esc(r['Assigned Doer']||'-')+'</td>'+
+      (actions?('<td style="white-space:nowrap"><button class="btn sm ghost" onclick=\'editIssue('+JSON.stringify(r)+')\'>Update</button> <button class="btn sm" onclick=\'openEscalate('+JSON.stringify(r)+')\'>Escalate</button></td>'):'')+'</tr>';
+  });
+  return h+'</table>';
+}
+function openEscalate(r){
+  openModal('<span class="close" onclick="closeModal()">&times;</span><h3>Escalate '+esc(r['Issue ID'])+'</h3>'+
+    '<p style="color:var(--muted);margin-bottom:10px">Raises severity, marks urgent, flags "needs bill". Current level: '+esc(r['Escalation Level']||'0')+'</p>'+
+    '<label class="f">Escalate To</label><input class="f" id="escTo" placeholder="e.g. Maintenance Head" value="'+esc(r['Escalated To']||'')+'">'+
+    '<label class="f">Note</label><textarea class="f" id="escNote" placeholder="why escalating"></textarea>'+
+    '<div style="margin-top:14px"><button class="btn" onclick="saveEscalate(\''+esc(r['Issue ID'])+'\')">Escalate</button></div>');
+}
+function saveEscalate(id){
+  var o={escalatedTo:$('escTo').value,remarks:$('escNote').value};
+  run('api_escalateIssue',[id,o],function(){closeModal();toast('Issue escalated');loadIssues();});
+}
+function editIssue(r){
+  var h='<span class="close" onclick="closeModal()">&times;</span><h3>Update '+esc(r['Issue ID'])+'</h3>'+
+    '<label class="f">Status</label>'+selEl('st',LOOKUPS.issueStatus,r['Status'])+
+    '<label class="f">Assigned Doer</label>'+selEl('as',['',].concat(LOOKUPS.doers),r['Assigned Doer'])+
+    '<label class="f">Root Cause</label><input class="f" id="rc" value="'+esc(r['Root Cause']||'')+'">'+
+    '<label class="f">Action Taken</label><textarea class="f" id="at">'+esc(r['Action Taken']||'')+'</textarea>'+
+    '<div style="margin-top:14px;display:flex;gap:8px"><button class="btn" onclick="saveIssue(\''+esc(r['Issue ID'])+'\')">Save</button>'+
+    '<button class="btn ghost" onclick="askDelete(\'issue\',\''+esc(r['Issue ID'])+'\',loadIssues)">Delete</button></div>';
+  openModal(h);
+}
+function saveIssue(id){
+  var patch={'Status':$('st').value,'Assigned Doer':$('as').value,'Root Cause':$('rc').value,'Action Taken':$('at').value};
+  run('api_updateIssue',[id,patch],function(){closeModal();toast('Issue updated');loadIssues();});
+}
+
+/* ---------------- BILLS ---------------- */
+function loadBills(){
+  run('api_issuesNeedingBill',[],function(need){
+    var h='';
+    // Section 1: issues awaiting a bill + proof
+    h+='<div class="section"><h2>Awaiting Bill &amp; Proof ('+need.length+')</h2>';
+    if(!need.length){h+='<div class="empty">Nothing awaiting proof.</div>';}
+    else{
+      h+='<table><tr><th>Issue</th><th>Asset</th><th>Problem</th><th>Severity</th><th></th></tr>';
+      need.forEach(function(r){
+        h+='<tr><td>'+esc(r['Issue ID'])+'</td>'+
+          '<td><a class="link" onclick="assetDetail(\''+esc(r['Asset ID'])+'\')">'+esc(r['Asset ID'])+'</a></td>'+
+          '<td>'+esc(r['Problem'])+'</td><td>'+esc(r['Severity'])+'</td>'+
+          '<td><button class="btn sm" onclick=\'openBill("'+esc(r['Asset ID'])+'","'+esc(r['Issue ID'])+'")\'>Submit Bill + Proof</button></td></tr>';
+      });
+      h+='</table>';
+    }
+    h+='</div>';
+    // Section 2: pending bills
+    run('api_pendingBills',[],function(rows){
+      h+='<div class="section"><div style="display:flex;justify-content:space-between;align-items:center"><h2 style="border:0">Pending Bills ('+rows.length+')</h2><button class="btn sm" onclick="openBill(\'\')">+ New Bill</button></div>';
+      if(!rows.length){h+='<div class="empty">No pending bills.</div>';}
+      else{
+        h+='<table><tr><th>ID</th><th>Asset</th><th>Issue</th><th>Vendor</th><th>Total</th><th>Status</th><th>Proof</th></tr>';
+        rows.forEach(function(r){
+          h+='<tr><td>'+esc(r['Bill ID'])+'</td><td>'+esc(r['Asset ID'])+'</td><td>'+esc(r['Issue ID']||'-')+'</td><td>'+esc(r['Vendor'])+'</td>'+
+            '<td>'+money(r['Total Amount'])+'</td><td>'+statusPill(r['Payment Status'])+'</td>'+
+            '<td>'+(r['Drive File URL']?'<a class="link" href="'+esc(r['Drive File URL'])+'" target="_blank">view</a>':'-')+'</td></tr>';
+        });
+        h+='</table>';
+      }
+      h+='</div>';
+      $('view').innerHTML=h;
+    });
+  });
+}
+
+/* ---------------- ADD FORMS (maintenance / movement / bill / issue) ---------------- */
+function selEl(id,opts,val){return '<select class="f" id="'+id+'">'+opts.map(function(o){return '<option'+(String(o)===String(val||'')?' selected':'')+'>'+esc(o)+'</option>';}).join('')+'</select>';}
+
+function openMaint(assetId){
+  openModal('<span class="close" onclick="closeModal()">&times;</span><h3>Add Maintenance &middot; '+esc(assetId)+'</h3>'+
+    '<label class="f">Event Type</label>'+selEl('mt',LOOKUPS.maintTypes)+
+    '<label class="f">Event Date</label><input class="f" id="md" type="date">'+
+    '<label class="f">Doer</label>'+selEl('mdo',[''].concat(LOOKUPS.doers))+
+    '<label class="f">Description</label><input class="f" id="mds">'+
+    '<label class="f">Action Taken</label><textarea class="f" id="mat"></textarea>'+
+    '<label class="f">Parts Used</label><input class="f" id="mpu">'+
+    '<div class="row"><div class="col"><label class="f">Vendor</label><input class="f" id="mv"></div>'+
+    '<div class="col"><label class="f">Cost</label><input class="f" id="mc" type="number" step="any"></div></div>'+
+    '<div style="margin-top:14px"><button class="btn" onclick="saveMaint(\''+esc(assetId)+'\')">Save</button></div>');
+}
+function saveMaint(assetId){
+  var o={assetId:assetId,eventType:$('mt').value,eventDate:$('md').value,doer:$('mdo').value,
+    description:$('mds').value,actionTaken:$('mat').value,partsUsed:$('mpu').value,vendor:$('mv').value,cost:$('mc').value};
+  run('api_addMaintenance',[o],function(id){closeModal();toast('Maintenance '+id+' added');assetDetail(assetId);});
+}
+
+function openMove(assetId){
+  openModal('<span class="close" onclick="closeModal()">&times;</span><h3>Add Movement &middot; '+esc(assetId)+'</h3>'+
+    '<label class="f">To Location</label><input class="f" id="vto">'+
+    '<label class="f">Movement Date</label><input class="f" id="vd" type="date">'+
+    '<label class="f">Moved By</label>'+selEl('vby',[''].concat(LOOKUPS.doers))+
+    '<label class="f">Reason</label><input class="f" id="vr">'+
+    '<div style="margin-top:14px"><button class="btn" onclick="saveMove(\''+esc(assetId)+'\')">Save</button></div>');
+}
+function saveMove(assetId){
+  var o={assetId:assetId,toLocation:$('vto').value,movementDate:$('vd').value,movedBy:$('vby').value,reason:$('vr').value};
+  run('api_addMovement',[o],function(id){closeModal();toast('Movement '+id+' added');assetDetail(assetId);});
+}
+
+function openIssue(assetId){
+  openModal('<span class="close" onclick="closeModal()">&times;</span><h3>Raise Issue &middot; '+esc(assetId)+'</h3>'+
+    '<label class="f">Issue Type</label>'+selEl('it',LOOKUPS.issueTypes)+
+    '<label class="f">Problem</label><input class="f" id="ip">'+
+    '<div class="row"><div class="col"><label class="f">Severity</label>'+selEl('is',LOOKUPS.issueSeverity)+'</div>'+
+    '<div class="col"><label class="f">Priority</label>'+selEl('ipr',LOOKUPS.issuePriority)+'</div></div>'+
+    '<label class="f">Assign Doer</label>'+selEl('ido',[''].concat(LOOKUPS.doers))+
+    '<div style="margin-top:14px"><button class="btn" onclick="saveNewIssue(\''+esc(assetId)+'\')">Raise</button></div>');
+}
+function saveNewIssue(assetId){
+  var o={assetId:assetId,issueType:$('it').value,problem:$('ip').value,severity:$('is').value,priority:$('ipr').value,assignedDoer:$('ido').value};
+  run('api_createIssue',[o],function(id){closeModal();toast('Issue '+id+' raised');assetDetail(assetId);});
+}
+
+function openBill(assetId, issueId){
+  var proofReq = !!issueId;
+  openModal('<span class="close" onclick="closeModal()">&times;</span><h3>Add Bill'+(assetId?(' &middot; '+esc(assetId)):'')+'</h3>'+
+    (issueId?('<p style="color:var(--red);margin-bottom:8px">Against issue '+esc(issueId)+' - proof file is REQUIRED.</p>'):'')+
+    '<input type="hidden" id="bIssue" value="'+esc(issueId||'')+'">'+
+    '<label class="f">Asset ID</label><input class="f" id="ba" value="'+esc(assetId)+'">'+
+    '<div class="row"><div class="col"><label class="f">Vendor</label><input class="f" id="bv"></div>'+
+    '<div class="col"><label class="f">Invoice No.</label><input class="f" id="bin"></div></div>'+
+    '<div class="row"><div class="col"><label class="f">Invoice Date</label><input class="f" id="bid" type="date"></div>'+
+    '<div class="col"><label class="f">Bill Type</label>'+selEl('bt',LOOKUPS.billTypes)+'</div></div>'+
+    '<div class="row"><div class="col"><label class="f">Subtotal</label><input class="f" id="bs" type="number" step="any"></div>'+
+    '<div class="col"><label class="f">GST</label><input class="f" id="bg" type="number" step="any"></div></div>'+
+    '<label class="f">Payment Status</label>'+selEl('bps',LOOKUPS.paymentStatus)+
+    '<label class="f">Attach bill / proof (PDF/image)'+(proofReq?' <span style="color:var(--red)">*required</span>':'')+'</label><input class="f" id="bf" type="file" accept="application/pdf,image/*">'+
+    '<div style="margin-top:14px"><button class="btn" id="bbtn" onclick="saveBill()">Save Bill</button></div>');
+}
+function saveBill(){
+  var issueId=$('bIssue')?$('bIssue').value:'';
+  var o={assetId:$('ba').value,issueId:issueId,vendor:$('bv').value,invoiceNumber:$('bin').value,invoiceDate:$('bid').value,
+    billType:$('bt').value,subtotal:$('bs').value,gst:$('bg').value,paymentStatus:$('bps').value};
+  var fileInput=$('bf');
+  var hasFile=fileInput&&fileInput.files&&fileInput.files[0];
+  if(issueId&&!hasFile){toast('Proof file required for issue bills');return;}
+  var send=function(){
+    $('bbtn').disabled=true;$('bbtn').textContent='Saving...';
+    run('api_createBill',[o],function(res){closeModal();toast('Bill '+res.billId+' saved');
+      if(CURRENT==='bills')loadBills(); else if(o.assetId)assetDetail(o.assetId);});
+  };
+  if(hasFile){
+    var f=fileInput.files[0],reader=new FileReader();
+    reader.onload=function(){o.file={base64:reader.result.split(',')[1],mimeType:f.type,filename:f.name};send();};
+    reader.readAsDataURL(f);
+  } else { send(); }
+}
+
+/* ---------------- SEARCH ---------------- */
+function doSearch(){
+  var q=$('q').value.trim();if(!q)return;
+  CURRENT='search';$('view').innerHTML='<div class="loader">SEARCHING</div>';
+  Array.prototype.forEach.call(document.querySelectorAll('#tabs button'),function(b){b.classList.remove('active');});
+  run('api_search',[q],function(r){
+    var h='';
+    h+=searchBlock('Assets',r.assets,function(a){return '<a class="link" onclick="assetDetail(\''+esc(a['Asset ID'])+'\')">'+esc(a['Asset ID'])+'</a> &middot; '+esc(a['Asset Name']||a['Asset Name / Type']||'')+' ('+esc(a['Asset Type']||'')+')';});
+    h+=searchBlock('Issues',r.issues,function(a){return esc(a['Issue ID'])+' &middot; '+esc(a['Asset ID'])+' &middot; '+esc(a['Problem']);});
+    h+=searchBlock('Bills',r.bills,function(a){return esc(a['Bill ID'])+' &middot; '+esc(a['Vendor'])+' &middot; '+money(a['Total Amount']);});
+    h+=searchBlock('Tasks',r.tasks,function(a){return esc(a['Task ID'])+' &middot; '+esc(a['Task']);});
+    $('view').innerHTML=h||'<div class="empty">No results.</div>';
+  });
+}
+function searchBlock(title,rows,fmt){
+  if(!rows||!rows.length)return '';
+  return '<div class="section"><h2>'+title+' ('+rows.length+')</h2>'+rows.map(function(r){return '<div style="padding:6px 0;border-bottom:1px solid var(--line)">'+fmt(r)+'</div>';}).join('')+'</div>';
+}
+
+/* ---------------- MANAGE (sheet management from webapp) ---------------- */
+var MANAGE_SUB='machines';
+function loadManage(){
+  var subs=[['machines','Machines'],['checklist','Checklist'],['tasks','Tasks'],['doers','Doers'],
+    ['holidays','Holidays'],['leave','Leave'],['money','Money'],['config','Config'],['upload','Bulk Upload'],['scheduler','Run Scheduler']];
+  var h='<div class="subtabs">'+subs.map(function(s){
+    return '<button id="sm_'+s[0]+'" class="'+(MANAGE_SUB===s[0]?'active':'')+'" onclick="manageSub(\''+s[0]+'\')">'+s[1]+'</button>';
+  }).join('')+'</div><div id="mgBody"><div class="loader">LOADING</div></div>';
+  $('view').innerHTML=h;
+  var f={machines:manageMachines,checklist:manageChecklist,tasks:manageTasks,doers:manageDoers,
+    holidays:manageHolidays,leave:manageLeave,money:manageMoney,config:manageConfig,upload:manageUpload,scheduler:manageScheduler};
+  (f[MANAGE_SUB]||manageMachines)();
+}
+function manageSub(s){MANAGE_SUB=s;loadManage();}
+
+/* --- Manage: Machines (edit / deactivate) --- */
+function manageMachines(){
+  run('api_assetList',[],function(rows){
+    var h='<div class="section"><div style="display:flex;justify-content:space-between;align-items:center"><h2 style="border:0">Machines ('+rows.length+')</h2><button class="btn sm" onclick="openAddMachine()">+ Add Machine</button></div>';
+    if(!rows.length){$('mgBody').innerHTML=h+'<div class="empty">No machines.</div></div>';return;}
+    h+='<table><tr><th>ID</th><th>Name</th><th>Type</th><th>Location</th><th>Status</th><th></th></tr>';
+    rows.forEach(function(r){
+      h+='<tr><td>'+esc(r.assetId)+'</td><td>'+esc(r.name)+'</td><td>'+esc(r.type)+'</td><td>'+esc(r.location)+'</td>'+
+        '<td>'+statusPill(r.status)+'</td>'+
+        '<td style="white-space:nowrap"><button class="btn sm ghost" onclick="editMachine(\''+esc(r.assetId)+'\')">Edit</button> '+
+        (String(r.status).toLowerCase()!=='inactive'?'<button class="btn sm ghost" onclick="deactivateMachine(\''+esc(r.assetId)+'\')">Deactivate</button>':'<button class="btn sm ghost" onclick="reactivateMachine(\''+esc(r.assetId)+'\')">Reactivate</button>')+'</td></tr>';
+    });
+    $('mgBody').innerHTML=h+'</table></div>';
+  });
+}
+function editMachine(id){
+  run('api_assetDetail',[id],function(d){
+    if(!d){toast('Not found');return;}
+    var o=d.overview;
+    var types=(LOOKUPS.assetTypes||[]).map(function(t){return '<option'+(t===o['Asset Type']?' selected':'')+'>'+esc(t)+'</option>';}).join('');
+    var crit=(LOOKUPS.criticality||[]).map(function(t){return '<option'+(t===o['Criticality']?' selected':'')+'>'+esc(t)+'</option>';}).join('');
+    openModal('<span class="close" onclick="closeModal()">&times;</span><h3>Edit '+esc(id)+'</h3>'+
+      '<div class="row"><div class="col"><label class="f">Name</label><input class="f" id="emName" value="'+esc(o['Asset Name']||'')+'"></div>'+
+      '<div class="col"><label class="f">Type</label><select class="f" id="emType">'+types+'</select></div></div>'+
+      '<div class="row"><div class="col"><label class="f">Location</label><input class="f" id="emLoc" value="'+esc(o['Current Location']||o['Location']||'')+'"></div>'+
+      '<div class="col"><label class="f">Criticality</label><select class="f" id="emCrit">'+crit+'</select></div></div>'+
+      '<div class="row"><div class="col"><label class="f">Make</label><input class="f" id="emMake" value="'+esc(o['Make']||'')+'"></div>'+
+      '<div class="col"><label class="f">Model</label><input class="f" id="emModel" value="'+esc(o['Model']||'')+'"></div></div>'+
+      '<div class="row"><div class="col"><label class="f">Vendor</label><input class="f" id="emVendor" value="'+esc(o['Vendor']||'')+'"></div>'+
+      '<div class="col"><label class="f">Serial</label><input class="f" id="emSerial" value="'+esc(o['Serial Number']||'')+'"></div></div>'+
+      '<label class="f">Remarks</label><input class="f" id="emRem" value="'+esc(o['Remarks']||'')+'">'+
+      '<div style="margin-top:14px"><button class="btn" onclick="saveEditMachine(\''+esc(id)+'\')">Save</button></div>');
+  });
+}
+function saveEditMachine(id){
+  var patch={'Asset Name':$('emName').value,'Asset Type':$('emType').value,'Location':$('emLoc').value,
+    'Current Location':$('emLoc').value,'Criticality':$('emCrit').value,'Make':$('emMake').value,
+    'Model':$('emModel').value,'Vendor':$('emVendor').value,'Serial Number':$('emSerial').value,'Remarks':$('emRem').value};
+  run('api_updateAsset',[id,patch],function(){closeModal();toast('Machine updated');manageMachines();});
+}
+function deactivateMachine(id){
+  openModal('<span class="close" onclick="closeModal()">&times;</span><h3>Deactivate '+esc(id)+'?</h3>'+
+    '<p style="color:var(--muted);margin:8px 0 14px">Machine ko Inactive kar dega - scheduler ise skip karega. Data delete nahi hoga.</p>'+
+    '<div style="display:flex;gap:8px"><button class="btn" onclick="confirmDeactivate(\''+esc(id)+'\')">Yes, Deactivate</button>'+
+    '<button class="btn ghost" onclick="closeModal()">Cancel</button></div>');
+}
+function confirmDeactivate(id){
+  run('api_deactivateAsset',[id],function(){closeModal();toast(id+' deactivated');manageMachines();});
+}
+
+function reactivateMachine(id){
+  run('api_reactivateAsset',[id],function(){toast(id+' reactivated');manageMachines();});
+}
+
+/* generic delete with confirm */
+function askDelete(kind,id,after){
+  openModal('<span class="close" onclick="closeModal()">&times;</span><h3>Delete '+esc(id)+'?</h3>'+
+    '<p style="color:var(--muted);margin:8px 0 14px">Row permanently delete ho jayegi. Undo nahi.</p>'+
+    '<div style="display:flex;gap:8px"><button class="btn" onclick="doDelete(\''+kind+'\',\''+esc(id)+'\')">Yes, Delete</button>'+
+    '<button class="btn ghost" onclick="closeModal()">Cancel</button></div>');
+  window.__afterDelete=after;
+}
+function doDelete(kind,id){
+  run('api_deleteRow',[kind,id],function(){closeModal();toast('Deleted');if(window.__afterDelete)window.__afterDelete();});
+}
+
+/* --- Manage: TASKS (scheduler defs) --- */
+function manageTasks(){
+  run('api_listTasks',[],function(rows){
+    var h='<div class="section"><div style="display:flex;justify-content:space-between;align-items:center"><h2 style="border:0">Recurring Tasks ('+rows.length+')</h2><button class="btn sm" onclick="editTask(null)">+ Add Task</button></div>';
+    if(!rows.length){$('mgBody').innerHTML=h+'<div class="empty">No tasks. Add one - it feeds the scheduler.</div></div>';return;}
+    h+='<table><tr><th>ID</th><th>Task</th><th>Doer</th><th>Freq</th><th>Anchor</th><th>Scope</th><th>Active</th><th></th></tr>';
+    rows.forEach(function(r){
+      h+='<tr><td>'+esc(r['Task ID'])+'</td><td>'+esc(r['Task'])+'</td><td>'+esc(r['Doer Name'])+'</td>'+
+        '<td>'+esc(r['Frequency'])+'</td><td>'+esc(r['Anchor (Day/Date)'])+'</td><td>'+esc(r['Asset Scope'])+'</td>'+
+        '<td>'+statusPill(r['Active'])+'</td>'+
+        '<td style="white-space:nowrap"><button class="btn sm ghost" onclick=\'editTask('+JSON.stringify(r)+')\'>Edit</button> '+
+        '<button class="btn sm ghost" onclick="toggleTask(\''+esc(r['Task ID'])+'\','+(String(r['Active']).toLowerCase()==='active'?'false':'true')+')">'+
+        (String(r['Active']).toLowerCase()==='active'?'Off':'On')+'</button></td></tr>';
+    });
+    $('mgBody').innerHTML=h+'</table><p style="color:var(--muted);margin-top:8px">After adding/editing tasks, open <b>Run Scheduler</b> to generate the dated checklist.</p></div>';
+  });
+}
+function editTask(r){
+  r=r||{};
+  var doers=[''].concat(LOOKUPS.doers||[]).map(function(d){return '<option'+(d===r['Doer Name']?' selected':'')+'>'+esc(d)+'</option>';}).join('');
+  var freq=(LOOKUPS.frequencies||[]).map(function(d){return '<option'+(d===r['Frequency']?' selected':'')+'>'+esc(d)+'</option>';}).join('');
+  var scope=(LOOKUPS.assetScopes||[]).map(function(d){return '<option'+(d===r['Asset Scope']?' selected':'')+'>'+esc(d)+'</option>';}).join('');
+  var dept=(LOOKUPS.departments||[]).map(function(d){return '<option'+(d===r['Department']?' selected':'')+'>'+esc(d)+'</option>';}).join('');
+  openModal('<span class="close" onclick="closeModal()">&times;</span><h3>'+(r['Task ID']?'Edit':'Add')+' Task</h3>'+
+    '<input type="hidden" id="tkId" value="'+esc(r['Task ID']||'')+'">'+
+    '<label class="f">Task</label><input class="f" id="tkTask" value="'+esc(r['Task']||'')+'">'+
+    '<div class="row"><div class="col"><label class="f">Doer</label><select class="f" id="tkDoer">'+doers+'</select></div>'+
+    '<div class="col"><label class="f">Department</label><select class="f" id="tkDept">'+dept+'</select></div></div>'+
+    '<div class="row"><div class="col"><label class="f">Frequency</label><select class="f" id="tkFreq">'+freq+'</select></div>'+
+    '<div class="col"><label class="f">Anchor (day/date)</label><input class="f" id="tkAnchor" value="'+esc(r['Anchor (Day/Date)']||'')+'" placeholder="Monday / 1 / 1-Apr"></div></div>'+
+    '<label class="f">Asset Scope</label><select class="f" id="tkScope">'+scope+'</select>'+
+    '<p style="color:var(--muted);font-size:12px;margin-top:6px">Scope "All Active Assets" = task runs on every machine. "General" = one-off.</p>'+
+    '<div style="margin-top:14px"><button class="btn" onclick="saveTask()">Save</button></div>');
+}
+function saveTask(){
+  var o={taskId:$('tkId').value,task:$('tkTask').value,doer:$('tkDoer').value,department:$('tkDept').value,
+    frequency:$('tkFreq').value,anchor:$('tkAnchor').value,scope:$('tkScope').value,active:'Active'};
+  if(!o.task){toast('Task name required');return;}
+  run('api_saveTask',[o],function(){closeModal();toast('Task saved');manageTasks();});
+}
+function toggleTask(id,on){run('api_toggleTask',[id,on],function(){toast('Updated');manageTasks();});}
+
+/* --- Manage: DOERS --- */
+function manageDoers(){
+  run('api_listDoers',[],function(rows){
+    var h='<div class="section"><div style="display:flex;justify-content:space-between;align-items:center"><h2 style="border:0">Doers / Staff ('+rows.length+')</h2><button class="btn sm" onclick="editDoer(null)">+ Add Doer</button></div>';
+    if(!rows.length){$('mgBody').innerHTML=h+'<div class="empty">No doers.</div></div>';return;}
+    h+='<table><tr><th>Name</th><th>Dept</th><th>Email</th><th>Phone</th><th>Buddy</th><th>Active</th><th></th></tr>';
+    rows.forEach(function(r){
+      h+='<tr><td>'+esc(r['Doer Name'])+'</td><td>'+esc(r['Department'])+'</td><td>'+esc(r['Email'])+'</td>'+
+        '<td>'+esc(r['Phone Number'])+'</td><td>'+esc(r['Buddy'])+'</td><td>'+statusPill(r['Active'])+'</td>'+
+        '<td><button class="btn sm ghost" onclick=\'editDoer('+JSON.stringify(r)+')\'>Edit</button></td></tr>';
+    });
+    $('mgBody').innerHTML=h+'</table></div>';
+  });
+}
+function editDoer(r){
+  r=r||{};
+  var dept=(LOOKUPS.departments||[]).map(function(d){return '<option'+(d===r['Department']?' selected':'')+'>'+esc(d)+'</option>';}).join('');
+  openModal('<span class="close" onclick="closeModal()">&times;</span><h3>'+(r['Doer Name']?'Edit':'Add')+' Doer</h3>'+
+    '<input type="hidden" id="drOld" value="'+esc(r['Doer Name']||'')+'">'+
+    '<div class="row"><div class="col"><label class="f">Name</label><input class="f" id="drName" value="'+esc(r['Doer Name']||'')+'"></div>'+
+    '<div class="col"><label class="f">Department</label><select class="f" id="drDept">'+dept+'</select></div></div>'+
+    '<div class="row"><div class="col"><label class="f">Email</label><input class="f" id="drEmail" value="'+esc(r['Email']||'')+'"></div>'+
+    '<div class="col"><label class="f">Phone</label><input class="f" id="drPhone" value="'+esc(r['Phone Number']||'')+'"></div></div>'+
+    '<div class="row"><div class="col"><label class="f">Reminder Hour (0-23)</label><input class="f" id="drHour" type="number" min="0" max="23" value="'+esc(r['Email Reminder Hour']||'')+'"></div>'+
+    '<div class="col"><label class="f">Buddy</label><input class="f" id="drBuddy" value="'+esc(r['Buddy']||'')+'"></div></div>'+
+    '<label class="f">Active</label><select class="f" id="drActive"><option'+(String(r['Active']).toLowerCase()!=='inactive'?' selected':'')+'>Active</option><option'+(String(r['Active']).toLowerCase()==='inactive'?' selected':'')+'>Inactive</option></select>'+
+    '<div style="margin-top:14px"><button class="btn" onclick="saveDoer()">Save</button></div>');
+}
+function saveDoer(){
+  var o={oldName:$('drOld').value,name:$('drName').value,department:$('drDept').value,email:$('drEmail').value,
+    phone:$('drPhone').value,reminderHour:$('drHour').value,buddy:$('drBuddy').value,active:$('drActive').value};
+  if(!o.name){toast('Name required');return;}
+  run('api_saveDoer',[o],function(){closeModal();toast('Doer saved');manageDoers();});
+}
+
+/* --- Manage: HOLIDAYS --- */
+function manageHolidays(){
+  run('api_listHolidays',[],function(rows){
+    var h='<div class="section"><div style="display:flex;justify-content:space-between;align-items:center"><h2 style="border:0">Holidays ('+rows.length+')</h2><button class="btn sm" onclick="addHolidayModal()">+ Add Holiday</button></div>';
+    if(!rows.length){h+='<div class="empty">No holidays.</div>';}
+    else{h+='<table><tr><th>Date</th><th>Day</th><th>Type</th><th>Name</th></tr>';
+      rows.forEach(function(r){h+='<tr><td>'+esc(r['Holiday Date'])+'</td><td>'+esc(r['Day Name'])+'</td><td>'+esc(r['Holiday Type'])+'</td><td>'+esc(r['Holiday Name'])+'</td></tr>';});
+      h+='</table>';}
+    $('mgBody').innerHTML=h+'</div>';
+  });
+}
+function addHolidayModal(){
+  var types=(LOOKUPS.holidayTypes||['GH','RH']).map(function(t){return '<option>'+esc(t)+'</option>';}).join('');
+  openModal('<span class="close" onclick="closeModal()">&times;</span><h3>Add Holiday</h3>'+
+    '<label class="f">Date</label><input class="f" id="hlDate" type="date">'+
+    '<div class="row"><div class="col"><label class="f">Type</label><select class="f" id="hlType">'+types+'</select></div>'+
+    '<div class="col"><label class="f">Name</label><input class="f" id="hlName"></div></div>'+
+    '<div style="margin-top:14px"><button class="btn" onclick="saveHoliday()">Save</button></div>');
+}
+function saveHoliday(){
+  var o={date:$('hlDate').value,type:$('hlType').value,name:$('hlName').value};
+  if(!o.date){toast('Date required');return;}
+  run('api_addHoliday',[o],function(){closeModal();toast('Holiday added');manageHolidays();});
+}
+
+/* --- Manage: LEAVE --- */
+function manageLeave(){
+  run('api_listLeave',[],function(rows){
+    var h='<div class="section"><div style="display:flex;justify-content:space-between;align-items:center"><h2 style="border:0">Leave ('+rows.length+')</h2><button class="btn sm" onclick="addLeaveModal()">+ Add Leave</button></div>';
+    if(!rows.length){h+='<div class="empty">No leave records.</div>';}
+    else{h+='<table><tr><th>Doer</th><th>From</th><th>To</th><th>Reason</th><th>Buddy</th></tr>';
+      rows.forEach(function(r){h+='<tr><td>'+esc(r['Doer Name'])+'</td><td>'+esc(r['From Date'])+'</td><td>'+esc(r['To Date'])+'</td><td>'+esc(r['Reason'])+'</td><td>'+esc(r['Buddy'])+'</td></tr>';});
+      h+='</table>';}
+    $('mgBody').innerHTML=h+'</div>';
+  });
+}
+function addLeaveModal(){
+  var doers=[''].concat(LOOKUPS.doers||[]).map(function(d){return '<option>'+esc(d)+'</option>';}).join('');
+  openModal('<span class="close" onclick="closeModal()">&times;</span><h3>Add Leave</h3>'+
+    '<label class="f">Doer</label><select class="f" id="lvDoer">'+doers+'</select>'+
+    '<div class="row"><div class="col"><label class="f">From</label><input class="f" id="lvFrom" type="date"></div>'+
+    '<div class="col"><label class="f">To</label><input class="f" id="lvTo" type="date"></div></div>'+
+    '<div class="row"><div class="col"><label class="f">Reason</label><input class="f" id="lvReason"></div>'+
+    '<div class="col"><label class="f">Buddy (cover)</label><input class="f" id="lvBuddy"></div></div>'+
+    '<div style="margin-top:14px"><button class="btn" onclick="saveLeave()">Save</button></div>');
+}
+function saveLeave(){
+  var o={doer:$('lvDoer').value,from:$('lvFrom').value,to:$('lvTo').value,reason:$('lvReason').value,buddy:$('lvBuddy').value};
+  if(!o.doer){toast('Doer required');return;}
+  run('api_addLeave',[o],function(){closeModal();toast('Leave added');manageLeave();});
+}
+
+/* --- Manage: CONFIG --- */
+function manageConfig(){
+  run('api_listConfig',[],function(rows){
+    var h='<div class="section"><h2>Config Settings ('+rows.length+')</h2>';
+    if(!rows.length){h+='<div class="empty">No config. Run Setup first.</div>';}
+    else{h+='<table><tr><th>Key</th><th>Value</th><th>Description</th><th></th></tr>';
+      rows.forEach(function(r){
+        h+='<tr><td>'+esc(r.key)+'</td><td><input class="f" id="cfg_'+esc(r.key)+'" value="'+esc(r.value)+'" style="min-width:120px"></td>'+
+          '<td style="color:var(--muted);font-size:12px">'+esc(r.description)+'</td>'+
+          '<td><button class="btn sm" onclick="saveConfig(\''+esc(r.key)+'\')">Save</button></td></tr>';
+      });
+      h+='</table>';}
+    $('mgBody').innerHTML=h+'</div>';
+  });
+}
+function saveConfig(key){
+  var v=$('cfg_'+key).value;
+  run('api_setConfig',[key,v],function(){toast(key+' saved');});
+}
+
+/* --- Manage: MONEY FLOW --- */
+function manageMoney(){
+  run('api_moneyRows',[],function(rows){
+    var total=rows.reduce(function(s,r){return s+(Number(r['Total'])||0);},0);
+    var unpaid=rows.reduce(function(s,r){return s+(String(r['Payment Status']).toLowerCase()!=='paid'?(Number(r['Total'])||0):0);},0);
+    var h='<div class="section"><h2>Money Flow ('+rows.length+' txns)</h2>'+
+      '<div class="cards"><div class="card info"><div class="k">Total</div><div class="v">'+money(total)+'</div></div>'+
+      '<div class="card bad"><div class="k">Unpaid</div><div class="v">'+money(unpaid)+'</div></div></div>';
+    if(!rows.length){h+='<div class="empty">No transactions.</div>';}
+    else{h+='<table><tr><th>ID</th><th>Date</th><th>Asset</th><th>Vendor</th><th>Type</th><th>Total</th><th>Status</th><th></th></tr>';
+      rows.forEach(function(r){
+        h+='<tr><td>'+esc(r['Transaction ID'])+'</td><td>'+esc(r['Date'])+'</td><td>'+esc(r['Asset ID'])+'</td>'+
+          '<td>'+esc(r['Vendor'])+'</td><td>'+esc(r['Type'])+'</td><td>'+money(r['Total'])+'</td><td>'+statusPill(r['Payment Status'])+'</td>'+
+          '<td><button class="btn sm ghost" onclick="askDelete(\'money\',\''+esc(r['Transaction ID'])+'\',manageMoney)">Del</button></td></tr>';
+      });
+      h+='</table>';}
+    $('mgBody').innerHTML=h+'</div>';
+  });
+}
+
+/* --- Manage: RUN SCHEDULER --- */
+function manageScheduler(){
+  $('mgBody').innerHTML='<div class="section"><h2>Run Scheduler</h2>'+
+    '<p style="color:var(--muted);margin-bottom:12px">Generates dated checklist instances from your Tasks, then refreshes the For PC view. Run after adding/editing tasks or machines.</p>'+
+    '<button class="btn" id="schBtn" onclick="runScheduler()">Generate + Refresh Now</button>'+
+    '<div id="schOut" style="margin-top:14px"></div></div>';
+}
+function runScheduler(){
+  $('schBtn').disabled=true;$('schBtn').textContent='Running...';
+  run('api_runScheduler',[],function(msg){
+    $('schBtn').disabled=false;$('schBtn').textContent='Generate + Refresh Now';
+    $('schOut').innerHTML='<div class="pill green">Done</div> <span style="color:var(--muted)">'+esc(msg)+'</span>';
+    toast('Scheduler run complete');
+  });
+}
+
+
+/* --- Manage: Checklist Questions (CRUD) --- */
+function manageChecklist(){
+  run('api_checklistItems',[],function(items){
+    var h='<div class="section"><div style="display:flex;justify-content:space-between;align-items:center"><h2 style="border:0">Checklist Questions ('+items.length+')</h2><button class="btn sm" onclick="editChecklistItem(null)">+ Add Question</button></div>';
+    if(!items.length){$('mgBody').innerHTML=h+'<div class="empty">No questions. Add one, or seed templates from the sheet menu.</div></div>';return;}
+    h+='<table><tr><th>Type</th><th>Category</th><th>Question</th><th>Response</th><th>Min/Max</th><th>Active</th><th></th></tr>';
+    items.forEach(function(it){
+      var mm=(it['Minimum Value']||'')+((it['Minimum Value']||it['Maximum Value'])?' / ':'')+(it['Maximum Value']||'');
+      h+='<tr><td>'+esc(it['Asset Type'])+'</td><td>'+esc(it['Category'])+'</td><td>'+esc(it['Question'])+'</td>'+
+        '<td>'+esc(it['Response Type'])+'</td><td>'+esc(mm||'-')+'</td><td>'+statusPill(it['Active'])+'</td>'+
+        '<td style="white-space:nowrap"><button class="btn sm ghost" onclick=\'editChecklistItem('+JSON.stringify(it)+')\'>Edit</button> '+
+        '<button class="btn sm ghost" onclick="toggleItem(\''+esc(it['Item ID'])+'\','+(String(it['Active']).toLowerCase()==='active'?'false':'true')+')">'+
+        (String(it['Active']).toLowerCase()==='active'?'Off':'On')+'</button></td></tr>';
+    });
+    $('mgBody').innerHTML=h+'</table></div>';
+  });
+}
+function editChecklistItem(it){
+  it=it||{};
+  var types=(LOOKUPS.assetTypes||[]).map(function(t){return '<option'+(t===it['Asset Type']?' selected':'')+'>'+esc(t)+'</option>';}).join('');
+  var rtypes=['OK / NOT OK','Yes / No','Done / Not Done','Numeric Reading','Text','Date','Time'].map(function(t){return '<option'+(t===it['Response Type']?' selected':'')+'>'+esc(t)+'</option>';}).join('');
+  openModal('<span class="close" onclick="closeModal()">&times;</span><h3>'+(it['Item ID']?'Edit':'Add')+' Question</h3>'+
+    '<input type="hidden" id="ciId" value="'+esc(it['Item ID']||'')+'">'+
+    '<div class="row"><div class="col"><label class="f">Asset Type</label><select class="f" id="ciType">'+types+'</select></div>'+
+    '<div class="col"><label class="f">Category</label><input class="f" id="ciCat" value="'+esc(it['Category']||'')+'"></div></div>'+
+    '<label class="f">Question</label><input class="f" id="ciQ" value="'+esc(it['Question']||'')+'">'+
+    '<div class="row"><div class="col"><label class="f">Response Type</label><select class="f" id="ciRT">'+rtypes+'</select></div>'+
+    '<div class="col"><label class="f">Unit</label><input class="f" id="ciUnit" value="'+esc(it['Unit']||'')+'"></div></div>'+
+    '<div class="row"><div class="col"><label class="f">Min (numeric)</label><input class="f" id="ciMin" type="number" step="any" value="'+esc(it['Minimum Value']||'')+'"></div>'+
+    '<div class="col"><label class="f">Max (numeric)</label><input class="f" id="ciMax" type="number" step="any" value="'+esc(it['Maximum Value']||'')+'"></div></div>'+
+    '<div class="row"><div class="col"><label class="f">Sequence</label><input class="f" id="ciSeq" type="number" value="'+esc(it['Sequence']||'')+'"></div>'+
+    '<div class="col"><label class="f">Frequency (blank=all)</label><input class="f" id="ciFreq" value="'+esc(it['Frequency']||'')+'"></div></div>'+
+    '<div style="margin-top:14px"><button class="btn" onclick="saveChecklistItem()">Save</button></div>');
+}
+function saveChecklistItem(){
+  var o={itemId:$('ciId').value,assetType:$('ciType').value,category:$('ciCat').value,question:$('ciQ').value,
+    responseType:$('ciRT').value,unit:$('ciUnit').value,min:$('ciMin').value,max:$('ciMax').value,
+    sequence:$('ciSeq').value,frequency:$('ciFreq').value,active:'Active'};
+  if(!o.question){toast('Question required');return;}
+  run('api_saveChecklistItem',[o],function(){closeModal();toast('Question saved');manageChecklist();});
+}
+function toggleItem(id,on){run('api_toggleChecklistItem',[id,on],function(){toast('Updated');manageChecklist();});}
+
+/* --- Manage: Bulk Upload (CSV paste or file) --- */
+var BULK_ROWS=[];
+function manageUpload(){
+  var h='<div class="section"><h2>Bulk Upload Machines</h2>'+
+    '<p style="color:var(--muted);margin-bottom:10px">Paste CSV or choose a .csv file. Columns (header row required):<br>'+
+    '<code>Name,Type,Location,Make,Model,Serial,Vendor,WarrantyEnd,GuaranteeEnd,Criticality,PurchaseCost</code><br>'+
+    'Only Name + Type needed; rest optional. Dates as YYYY-MM-DD.</p>'+
+    '<div style="margin-bottom:8px"><button class="btn sm ghost" onclick="fillSampleCSV()">Insert sample</button> '+
+    '<input type="file" id="csvFile" accept=".csv,text/csv" style="display:inline-block;margin-left:8px" onchange="readCSVFile()"></div>'+
+    '<textarea class="f" id="csvText" style="min-height:150px;font-family:monospace" placeholder="Name,Type,Location,...&#10;Yard Light,Light,Main Gate,..."></textarea>'+
+    '<div style="margin-top:10px"><button class="btn" onclick="parseBulk()">Preview</button></div>'+
+    '<div id="bulkPreview"></div></div>';
+  $('mgBody').innerHTML=h;
+}
+function fillSampleCSV(){
+  $('csvText').value='Name,Type,Location,Make,Model,Serial,Vendor,WarrantyEnd,GuaranteeEnd,Criticality,PurchaseCost\n'+
+    'Corridor Light,Light,Block A,Philips,LED-100,LGT-201,Bright Elec,2027-06-30,2028-06-30,Low,2500\n'+
+    'Booster Pump,Pump,Pump House 2,Kirloskar,KP-10,PMP-777,Jai Pumps,2027-01-15,,Medium,18000';
+}
+function readCSVFile(){
+  var f=$('csvFile').files[0];if(!f)return;
+  var r=new FileReader();r.onload=function(){$('csvText').value=r.result;parseBulk();};r.readAsText(f);
+}
+function parseCSV_(text){
+  var lines=String(text||'').trim().split(/\r?\n/).filter(function(l){return l.trim();});
+  if(lines.length<2)return {header:[],rows:[]};
+  function splitLine(l){
+    var out=[],cur='',q=false;
+    for(var i=0;i<l.length;i++){var c=l[i];
+      if(c==='"'){q=!q;}
+      else if(c===','&&!q){out.push(cur);cur='';}
+      else cur+=c;}
+    out.push(cur);return out.map(function(s){return s.trim();});
+  }
+  var header=splitLine(lines[0]).map(function(h){return h.toLowerCase().replace(/[^a-z0-9]/g,'');});
+  var rows=[];
+  for(var i=1;i<lines.length;i++){
+    var cells=splitLine(lines[i]);var o={};
+    header.forEach(function(h,idx){o[h]=cells[idx]||'';});
+    rows.push(o);
+  }
+  return {header:header,rows:rows};
+}
+function parseBulk(){
+  var p=parseCSV_($('csvText').value);
+  if(!p.rows.length){$('bulkPreview').innerHTML='<div class="empty">Nothing to parse. Check header row.</div>';return;}
+  BULK_ROWS=p.rows.map(function(r){
+    return {name:r.name||'',type:r.type||'Other',location:r.location||'',make:r.make||'',model:r.model||'',
+      serial:r.serial||'',vendor:r.vendor||'',warrantyEnd:r.warrantyend||'',guaranteeEnd:r.guaranteeend||'',
+      criticality:r.criticality||'Medium',purchaseCost:r.purchasecost||''};
+  }).filter(function(r){return r.name;});
+  var h='<div class="section"><h2>Preview ('+BULK_ROWS.length+' machines)</h2><table><tr><th>Name</th><th>Type</th><th>Location</th><th>Warranty End</th><th>Guarantee End</th></tr>';
+  BULK_ROWS.forEach(function(r){h+='<tr><td>'+esc(r.name)+'</td><td>'+esc(r.type)+'</td><td>'+esc(r.location)+'</td><td>'+esc(r.warrantyEnd||'-')+'</td><td>'+esc(r.guaranteeEnd||'-')+'</td></tr>';});
+  h+='</table><div style="margin-top:12px"><button class="btn" id="bulkBtn" onclick="commitBulk()">Import '+BULK_ROWS.length+' Machines</button></div></div>';
+  $('bulkPreview').innerHTML=h;
+}
+function commitBulk(){
+  if(!BULK_ROWS.length)return;
+  $('bulkBtn').disabled=true;$('bulkBtn').textContent='Importing...';
+  run('api_bulkAddMachines',[BULK_ROWS],function(res){
+    toast('Imported '+res.added+' machines: '+res.ids.slice(0,3).join(', ')+(res.ids.length>3?'...':''));
+    BULK_ROWS=[];MANAGE_SUB='machines';loadManage();
+  });
+}
+
+/* ---------------- BOOT ---------------- */
+run('api_lookups',[],function(l){LOOKUPS=l;go('dashboard');});
+</script>
+</body>
+</html>
