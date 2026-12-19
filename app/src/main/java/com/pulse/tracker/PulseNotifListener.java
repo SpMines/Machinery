@@ -1,7 +1,6 @@
 package com.pulse.tracker;
 
 import android.app.Notification;
-import android.app.Person;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.SharedPreferences;
@@ -9,16 +8,19 @@ import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.os.Build;
 import android.os.Bundle;
-import android.os.Parcelable;
 import android.service.notification.NotificationListenerService;
 import android.service.notification.StatusBarNotification;
 import android.util.Log;
+
+import androidx.core.app.NotificationCompat;
+import androidx.core.app.Person;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.text.SimpleDateFormat;
 import java.util.Date;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -50,7 +52,7 @@ public class PulseNotifListener extends NotificationListenerService {
 
     private final Map<String, CallSession> activeCallsByContact = new ConcurrentHashMap<>();
     private final Map<String, String> appLabelCache = new ConcurrentHashMap<>();
-    private final Map<String, Long> recentNotifDedup = new ConcurrentHashMap<>();
+    private final Map<String, Long> recentMsgDedup = new ConcurrentHashMap<>();
     private ExecutorService listenerWorker;
 
     public static boolean isConnected() {
@@ -124,42 +126,87 @@ public class PulseNotifListener extends NotificationListenerService {
         return label;
     }
 
-    private String extractMessagingStyleText(Bundle extras) {
-        if (extras == null) return "";
-        try {
-            Parcelable[] parcels = extras.getParcelableArray(Notification.EXTRA_MESSAGES);
-            if (parcels == null || parcels.length == 0) return "";
-            StringBuilder sb = new StringBuilder();
-            int start = Math.max(0, parcels.length - 5);
-            for (int i = start; i < parcels.length; i++) {
-                if (!(parcels[i] instanceof Bundle)) continue;
-                Bundle mb = (Bundle) parcels[i];
-                String msgText = cap(mb.getCharSequence("text"));
-                if (msgText.isEmpty()) continue;
+    private boolean isNoiseNotification(String pkg, String title, String body) {
+        String combined = ((title != null ? title : "") + " " + (body != null ? body : ""))
+                .toLowerCase(Locale.ROOT).trim();
+        if (combined.isEmpty()) return true;
 
-                String msgSender = cap(mb.getCharSequence("sender"));
-                if (msgSender.isEmpty() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                    Object personObj = mb.getParcelable("sender_person");
-                    if (personObj instanceof Person) {
-                        msgSender = cap(((Person) personObj).getName());
-                    }
-                }
+        // Ignore WhatsApp / Telegram / System background sync & status noise
+        if (combined.contains("checking for new messages")
+                || combined.contains("checking for messages")
+                || combined.contains("you may have new messages")
+                || combined.contains("backing up messages")
+                || combined.contains("backup in progress")
+                || combined.contains("finished backup")
+                || combined.contains("chat backup")
+                || combined.contains("whatsapp web is currently active")
+                || combined.contains("linked devices")
+                || combined.contains("sending message")
+                || combined.contains("uploading")
+                || combined.contains("downloading media")
+                || combined.contains("connecting...")
+                || combined.contains("updating...")) {
+            return true;
+        }
 
-                if (sb.length() > 0) sb.append(" | ");
-                if (!msgSender.isEmpty()) {
-                    sb.append(msgSender).append(": ").append(msgText);
-                } else {
-                    sb.append(msgText);
-                }
+        // Ignore WhatsApp pure count summary shells ("3 messages from 2 chats", "2 new messages")
+        if ("com.whatsapp".equals(pkg) || "com.whatsapp.w4b".equals(pkg)) {
+            String bLow = (body != null ? body : "").toLowerCase(Locale.ROOT).trim();
+            if (bLow.matches("^\\d+\\s+new\\s+messages?$")
+                    || bLow.matches("^\\d+\\s+messages?\\s+from\\s+\\d+\\s+chats?$")) {
+                return true;
             }
-            return sb.toString().trim();
-        } catch (Throwable ignored) {
-            return "";
+        }
+        return false;
+    }
+
+    private boolean isDuplicateMsg(String key, long windowMs) {
+        long now = System.currentTimeMillis();
+        Long prev = recentMsgDedup.get(key);
+        if (prev != null && (now - prev) < windowMs) {
+            return true;
+        }
+        recentMsgDedup.put(key, now);
+        if (recentMsgDedup.size() > 400) {
+            recentMsgDedup.clear();
+            recentMsgDedup.put(key, now);
+        }
+        return false;
+    }
+
+    private void handleWhatsAppCallTracking(String pkg, Notification notif, Bundle extras) {
+        if (!"com.whatsapp".equals(pkg) && !"com.whatsapp.w4b".equals(pkg)) return;
+
+        String title = cap(extras.getCharSequence(Notification.EXTRA_TITLE));
+        String text = cap(extras.getCharSequence(Notification.EXTRA_TEXT));
+        String bigText = cap(extras.getCharSequence(Notification.EXTRA_BIG_TEXT));
+        String combined = (text + " " + bigText + " " + title).toLowerCase(Locale.ROOT);
+        String category = notif.category != null ? notif.category : "";
+
+        boolean isCallNotif = Notification.CATEGORY_CALL.equals(category)
+                || combined.contains("voice call") || combined.contains("video call")
+                || combined.contains("ongoing call") || combined.contains("incoming call")
+                || combined.contains("calling") || combined.contains("ringing");
+        if (!isCallNotif || title.isEmpty()) return;
+
+        String contactKey = pkg + "|" + title.toLowerCase(Locale.ROOT);
+        long now = System.currentTimeMillis();
+        if (combined.contains("missed")) {
+            activeCallsByContact.remove(contactKey);
+            enqueueWhatsAppCall(title, "Missed", 0L, now);
+            return;
+        }
+        CallSession existing = activeCallsByContact.get(contactKey);
+        if (existing == null) {
+            CallSession s = new CallSession(title, combined.contains("incoming") ? "Incoming" : "Outgoing", now);
+            if (combined.contains("ongoing")) s.connectedAtMs = now;
+            activeCallsByContact.put(contactKey, s);
+        } else if (combined.contains("ongoing") && existing.connectedAtMs == 0L) {
+            existing.connectedAtMs = now;
         }
     }
 
-    private String buildRichMessage(Bundle extras, Notification notif) {
-        String messagingBody = extractMessagingStyleText(extras);
+    private String buildFallbackMessage(Bundle extras, Notification notif) {
         String title = cap(extras.getCharSequence(Notification.EXTRA_TITLE));
         String titleBig = cap(extras.getCharSequence(Notification.EXTRA_TITLE_BIG));
         String text = cap(extras.getCharSequence(Notification.EXTRA_TEXT));
@@ -181,13 +228,12 @@ public class PulseNotifListener extends NotificationListenerService {
             }
         }
 
-        String primaryBody = !messagingBody.isEmpty() ? messagingBody
-                : (!bigText.isEmpty() ? bigText
+        String primaryBody = !bigText.isEmpty() ? bigText
                 : (linesSb.length() > 0 ? linesSb.toString()
                 : (!text.isEmpty() ? text
                 : (!tickerText.isEmpty() ? tickerText
                 : (!subText.isEmpty() ? subText
-                : (!summaryText.isEmpty() ? summaryText : infoText))))));
+                : (!summaryText.isEmpty() ? summaryText : infoText)))));
 
         String effectiveTitle = !titleBig.isEmpty() ? titleBig : title;
         if (!effectiveTitle.isEmpty() && !primaryBody.isEmpty() && !primaryBody.contains(effectiveTitle)) {
@@ -205,64 +251,90 @@ public class PulseNotifListener extends NotificationListenerService {
         final Notification notif = sbn.getNotification();
         if (notif == null) return;
 
-        if ((notif.flags & Notification.FLAG_GROUP_SUMMARY) != 0) {
-            Bundle checkEx = notif.extras;
-            if (checkEx == null || checkEx.getCharSequenceArray(Notification.EXTRA_TEXT_LINES) == null) {
-                return;
-            }
-        }
-
         final Bundle extras = notif.extras != null ? new Bundle(notif.extras) : new Bundle();
         final long postMs = sbn.getPostTime() > 0L ? sbn.getPostTime() : System.currentTimeMillis();
+        final int flags = notif.flags;
 
         listenerWorker.execute(new Runnable() {
             @Override
             public void run() {
                 try {
-                    String title = cap(extras.getCharSequence(Notification.EXTRA_TITLE));
-                    String titleBig = cap(extras.getCharSequence(Notification.EXTRA_TITLE_BIG));
-                    String text = cap(extras.getCharSequence(Notification.EXTRA_TEXT));
-                    String bigText = cap(extras.getCharSequence(Notification.EXTRA_BIG_TEXT));
-                    String appLabel = resolveAppName(pkg);
-                    String sender = !titleBig.isEmpty() ? titleBig : (!title.isEmpty() ? title : appLabel);
-                    String fullMessage = buildRichMessage(extras, notif);
+                    // 1. Always track WhatsApp calls first (even when ongoing)
+                    handleWhatsAppCallTracking(pkg, notif, extras);
 
-                    if (!fullMessage.isEmpty() || !title.isEmpty()) {
-                        String finalMsg = !fullMessage.isEmpty() ? fullMessage : ("[Notification: " + appLabel + "]");
-                        String dedupKey = pkg + "|" + sender + "|" + finalMsg;
-                        long now = System.currentTimeMillis();
-                        Long prev = recentNotifDedup.get(dedupKey);
-                        if (prev == null || (now - prev) > 3000L) {
-                            recentNotifDedup.put(dedupKey, now);
-                            if (recentNotifDedup.size() > 120) recentNotifDedup.clear();
-                            enqueueGenericNotif(PulseNotifListener.this, pkg, appLabel, sender, finalMsg, postMs);
+                    // 2. Skip ongoing/foreground service status bars ("Checking for new messages", music, downloads)
+                    boolean isOngoing = (flags & Notification.FLAG_ONGOING_EVENT) != 0
+                            || (flags & Notification.FLAG_FOREGROUND_SERVICE) != 0;
+                    if (isOngoing) return;
+
+                    // 3. Skip pure group summary containers when MessagingStyle children are posted separately
+                    boolean isGroupSummary = (flags & Notification.FLAG_GROUP_SUMMARY) != 0;
+                    String appLabel = resolveAppName(pkg);
+
+                    // 4. Primary: Extract every individual message via AndroidX MessagingStyle (WhatsApp, WA Business, Telegram, Instagram, SMS)
+                    NotificationCompat.MessagingStyle mStyle = NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(notif);
+                    if (mStyle != null) {
+                        List<NotificationCompat.MessagingStyle.Message> msgs = mStyle.getMessages();
+                        if (msgs != null && !msgs.isEmpty()) {
+                            String convTitle = cap(mStyle.getConversationTitle());
+                            String fallbackTitle = cap(extras.getCharSequence(Notification.EXTRA_TITLE));
+                            int start = Math.max(0, msgs.size() - 8);
+                            boolean capturedAny = false;
+
+                            for (int i = start; i < msgs.size(); i++) {
+                                NotificationCompat.MessagingStyle.Message m = msgs.get(i);
+                                if (m == null) continue;
+                                String body = cap(m.getText());
+                                if (body.isEmpty()) continue;
+
+                                String personName = "";
+                                Person p = m.getPerson();
+                                if (p != null && p.getName() != null) {
+                                    personName = cap(p.getName());
+                                }
+                                String sender;
+                                if (!convTitle.isEmpty() && !personName.isEmpty() && !convTitle.equalsIgnoreCase(personName)) {
+                                    sender = convTitle + " (" + personName + ")";
+                                } else if (!personName.isEmpty()) {
+                                    sender = personName;
+                                } else if (!convTitle.isEmpty()) {
+                                    sender = convTitle;
+                                } else {
+                                    sender = !fallbackTitle.isEmpty() ? fallbackTitle : appLabel;
+                                }
+
+                                if (isNoiseNotification(pkg, sender, body)) continue;
+
+                                long msgTs = m.getTimestamp() > 0L ? m.getTimestamp() : postMs;
+                                // Dedup each individual message for 10 minutes so re-posted stacks don't duplicate old messages
+                                String dedupKey = pkg + "|" + sender + "|" + body + "|" + (msgTs / 1000L);
+                                if (!isDuplicateMsg(dedupKey, 600_000L)) {
+                                    enqueueGenericNotif(PulseNotifListener.this, pkg, appLabel, sender, body, msgTs);
+                                    capturedAny = true;
+                                }
+                            }
+                            if (capturedAny || !isGroupSummary) return;
                         }
                     }
 
-                    if (!"com.whatsapp".equals(pkg) && !"com.whatsapp.w4b".equals(pkg)) return;
-
-                    String combined = (text + " " + bigText + " " + title).toLowerCase(Locale.ROOT);
-                    String category = notif.category != null ? notif.category : "";
-                    boolean isCallNotif = Notification.CATEGORY_CALL.equals(category)
-                            || combined.contains("voice call") || combined.contains("video call")
-                            || combined.contains("ongoing call") || combined.contains("incoming call")
-                            || combined.contains("calling") || combined.contains("ringing");
-                    if (!isCallNotif || title.isEmpty()) return;
-
-                    String contactKey = pkg + "|" + title.toLowerCase(Locale.ROOT);
-                    long now = System.currentTimeMillis();
-                    if (combined.contains("missed")) {
-                        activeCallsByContact.remove(contactKey);
-                        enqueueWhatsAppCall(title, "Missed", 0L, now);
-                        return;
+                    // 5. Fallback for non-MessagingStyle notifications (skip empty group summary shells)
+                    if (isGroupSummary) {
+                        CharSequence[] lines = extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES);
+                        if (lines == null || lines.length == 0) return;
                     }
-                    CallSession existing = activeCallsByContact.get(contactKey);
-                    if (existing == null) {
-                        CallSession s = new CallSession(title, combined.contains("incoming") ? "Incoming" : "Outgoing", now);
-                        if (combined.contains("ongoing")) s.connectedAtMs = now;
-                        activeCallsByContact.put(contactKey, s);
-                    } else if (combined.contains("ongoing") && existing.connectedAtMs == 0L) {
-                        existing.connectedAtMs = now;
+
+                    String title = cap(extras.getCharSequence(Notification.EXTRA_TITLE));
+                    String titleBig = cap(extras.getCharSequence(Notification.EXTRA_TITLE_BIG));
+                    String sender = !titleBig.isEmpty() ? titleBig : (!title.isEmpty() ? title : appLabel);
+                    String fullMessage = buildFallbackMessage(extras, notif);
+
+                    if (isNoiseNotification(pkg, sender, fullMessage)) return;
+
+                    if (!fullMessage.isEmpty()) {
+                        String dedupKey = pkg + "|" + sender + "|" + fullMessage;
+                        if (!isDuplicateMsg(dedupKey, 5000L)) {
+                            enqueueGenericNotif(PulseNotifListener.this, pkg, appLabel, sender, fullMessage, postMs);
+                        }
                     }
                 } catch (Exception e) {
                     Log.e(TAG, "Error capturing notification from " + pkg, e);
