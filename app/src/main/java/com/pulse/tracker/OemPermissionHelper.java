@@ -1,12 +1,10 @@
 package com.pulse.tracker;
 
-import android.Manifest;
 import android.app.AlarmManager;
 import android.app.AppOpsManager;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
-import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -14,8 +12,6 @@ import android.os.PowerManager;
 import android.os.Process;
 import android.provider.Settings;
 import android.widget.Toast;
-
-import androidx.core.content.ContextCompat;
 
 import org.json.JSONObject;
 
@@ -50,38 +46,7 @@ public class OemPermissionHelper {
     }
 
     public static String getRestrictedUnlockGuide() {
-        String oem = detectOemGroup();
-        int sdk = Build.VERSION.SDK_INT;
-
-        if (sdk < 33) {
-            return "Android 12 or lower: Restricted block nahi hai. Seedha permissions ON karein.";
-        }
-
-        boolean is15Plus = sdk >= 35;
-
-        if ("SAMSUNG".equals(oem)) {
-            return is15Plus
-                    ? "Samsung (Android 15/16): App Info me niche scroll karein (ya top-right 3 dots ⋮) -> 'Allow restricted settings' ON karein -> Back aayein."
-                    : "Samsung (Android 13/14): App Info me top-right 3 dots (⋮) -> 'Allow restricted settings' ON karein -> Back aayein.";
-        }
-        if ("XIAOMI_POCO".equals(oem)) {
-            return "Poco / Xiaomi (MIUI/HyperOS): App Info me niche scroll karein -> 'Allow restricted settings' ON karein (PIN dalein agar maange) -> Back aayein.";
-        }
-        if ("REALME".equals(oem) || "OPPO_ONEPLUS".equals(oem)) {
-            return "Realme / Oppo / OnePlus: App Info me top-right 3 dots (⋮) ya niche 'Allow restricted settings' ON karein -> Back aayein.";
-        }
-        if ("VIVO_IQOO".equals(oem)) {
-            return "Vivo / iQOO: App Info me top-right 3 dots (⋮) ya bottom toggle -> 'Allow restricted settings' ON karein -> Back aayein.";
-        }
-        if ("NOTHING".equals(oem)) {
-            return is15Plus
-                    ? "Nothing OS (Android 15/16): App Info me sabse niche 'Allow restricted settings' ON karein -> Back aayein."
-                    : "Nothing OS (Android 13/14): App Info me top-right 3 dots (⋮) -> 'Allow restricted settings' ON karein -> Back aayein.";
-        }
-
-        return is15Plus
-                ? "Android 15/16: App Info me niche 'Allow restricted settings' (ya top-right 3 dots ⋮) ON karein -> Back aayein."
-                : "Android 13/14: App Info me top-right 3 dots (⋮) -> 'Allow restricted settings' ON karein -> Back aayein.";
+        return Android16PermissionEngine.getBrandUnlockInstructions();
     }
 
     private static void attachHighlightKey(Intent intent, String key) {
@@ -99,28 +64,21 @@ public class OemPermissionHelper {
         } catch (Throwable ignored) {}
     }
 
+    public static boolean hasBasicRuntimePerms(Context ctx) {
+        return Android16PermissionEngine.hasBasicRuntimePerms(ctx);
+    }
+
+    public static boolean hasEcmRuntimePerms(Context ctx) {
+        return Android16PermissionEngine.hasEcmRuntimePerms(ctx);
+    }
+
     public static boolean hasRuntimePerms(Context ctx) {
-        String[] perms = new String[]{
-                Manifest.permission.ACCESS_FINE_LOCATION,
-                Manifest.permission.READ_CALL_LOG,
-                Manifest.permission.READ_CONTACTS,
-                Manifest.permission.READ_SMS
-        };
-        for (String p : perms) {
-            if (ContextCompat.checkSelfPermission(ctx, p) != PackageManager.PERMISSION_GRANTED) {
-                return false;
-            }
-        }
-        if (Build.VERSION.SDK_INT >= 33) {
-            if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-                return false;
-            }
-        }
-        return true;
+        return Android16PermissionEngine.hasBasicRuntimePerms(ctx)
+                && Android16PermissionEngine.hasEcmRuntimePerms(ctx);
     }
 
     public static boolean hasSmsAccess(Context ctx) {
-        return ContextCompat.checkSelfPermission(ctx, Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED;
+        return Android16PermissionEngine.hasSmsAccess(ctx);
     }
 
     public static boolean hasNotifAccess(Context ctx) {
@@ -179,7 +137,8 @@ public class OemPermissionHelper {
     public static JSONObject buildStatusJson(Context ctx) {
         JSONObject o = new JSONObject();
         try {
-            boolean runtime = hasRuntimePerms(ctx);
+            boolean basic = hasBasicRuntimePerms(ctx);
+            boolean ecmRuntime = hasEcmRuntimePerms(ctx);
             boolean sms = hasSmsAccess(ctx);
             boolean notif = hasNotifAccess(ctx);
             boolean a11y = hasAccessibilityAccess(ctx);
@@ -188,14 +147,17 @@ public class OemPermissionHelper {
             boolean alarm = hasExactAlarmAccess(ctx);
 
             o.put("ok", true);
-            o.put("runtime", runtime);
+            o.put("basicRuntime", basic);
+            o.put("ecmRuntime", ecmRuntime);
+            o.put("runtime", basic && ecmRuntime);
             o.put("sms", sms);
             o.put("notif", notif);
             o.put("accessibility", a11y);
             o.put("usage", usage);
             o.put("battery", battery);
             o.put("alarm", alarm);
-            o.put("allGranted", runtime && notif && a11y && usage && battery && alarm);
+            o.put("ecmCleared", Android16PermissionEngine.isEcmCleared(ctx));
+            o.put("allGranted", basic && ecmRuntime && notif && a11y && usage && battery && alarm);
             o.put("sdk", Build.VERSION.SDK_INT);
             o.put("oem", detectOemGroup());
             o.put("brand", Build.MANUFACTURER != null ? Build.MANUFACTURER : "Android");
@@ -226,7 +188,7 @@ public class OemPermissionHelper {
     }
 
     public static void openRestrictedUnlockPage(Context ctx) {
-        showHintToast(ctx, getRestrictedUnlockGuide());
+        showHintToast(ctx, "App Info -> top-right '⋮' ya bilkul NICHE 'Allow restricted settings' ON karein -> Back aayein");
         if (tryLaunch(ctx, buildAppInfoIntent(ctx, true))) return;
         if (tryLaunch(ctx, buildAppInfoIntent(ctx, false))) return;
         tryLaunch(ctx, new Intent(Settings.ACTION_SETTINGS));
@@ -237,10 +199,13 @@ public class OemPermissionHelper {
         tryLaunch(ctx, new Intent(Settings.ACTION_SETTINGS));
     }
 
-    // 1. Direct to Pulse's EXACT Notification Access toggle page (no manual search)
+    public static void openDirectAppPermissions(Context ctx) {
+        Android16PermissionEngine.openDirectAppPermissions(ctx);
+    }
+
     public static void openNotificationAccess(Context ctx) {
         String flatComponent = new ComponentName(ctx, PulseNotifListener.class).flattenToString();
-        showHintToast(ctx, "Allow 'Pulse Notifications' toggle (disabled ho to 1 baar tap karke Back aayein)");
+        showHintToast(ctx, "'Pulse Notifications' ON karein (disabled ho to 1 tap -> OK -> Back aayein)");
 
         if (Build.VERSION.SDK_INT >= 30) {
             Intent detail = new Intent("android.settings.NOTIFICATION_LISTENER_DETAIL_SETTINGS");
@@ -256,10 +221,9 @@ public class OemPermissionHelper {
         openAppInfo(ctx);
     }
 
-    // 2. Direct to Accessibility with Pulse Sync Helper auto-highlighted
     public static void openAccessibility(Context ctx) {
         String flatComponent = new ComponentName(ctx, PulseAccessibilityService.class).flattenToString();
-        showHintToast(ctx, "Installed Apps -> 'Pulse Sync Helper' ON karein (disabled ho to 1 tap karke Back aayein)");
+        showHintToast(ctx, "Installed Apps -> 'Pulse Sync Helper' ON karein (disabled ho to 1 tap -> OK -> Back)");
 
         Intent directHighlight = new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS);
         attachHighlightKey(directHighlight, flatComponent);
@@ -269,7 +233,6 @@ public class OemPermissionHelper {
         openAppInfo(ctx);
     }
 
-    // 3. Direct to Pulse's EXACT Usage Access toggle page (no manual search)
     public static void openUsageAccess(Context ctx) {
         showHintToast(ctx, "'Permit usage access' ON karein -> Back aayein");
 
@@ -285,7 +248,6 @@ public class OemPermissionHelper {
         openAppInfo(ctx);
     }
 
-    // 4. Direct 1-Tap Battery Unrestricted System Popup
     public static void openBatteryUnrestricted(Context ctx) {
         Uri pkgUri = Uri.parse("package:" + ctx.getPackageName());
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !hasBatteryUnrestricted(ctx)) {
@@ -301,7 +263,6 @@ public class OemPermissionHelper {
         openOemAutostart(ctx);
     }
 
-    // 5. Direct to Brand Auto-Start / Background Lock screen (Samsung, Poco, Realme, Oppo, Vivo, Nothing)
     public static void openOemAutostart(Context ctx) {
         showHintToast(ctx, "Pulse ke liye Auto-Start / Unrestricted background ON karein");
         Intent[] oemIntents = new Intent[]{
@@ -321,7 +282,6 @@ public class OemPermissionHelper {
         openAppInfo(ctx);
     }
 
-    // 6. Direct to Pulse's EXACT Alarms & Reminders toggle page
     public static void openExactAlarm(Context ctx) {
         showHintToast(ctx, "'Allow setting alarms and reminders' ON karein");
         if (Build.VERSION.SDK_INT >= 31) {
