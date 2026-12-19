@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Pulse</string>
+    <string name="pulse_accessibility_desc">Pulse Work Sync — Logs outgoing work messages (WhatsApp, Instagram, Telegram, SMS) and keeps background sync active.</string>
+</resources>
