@@ -77,7 +77,7 @@ public class PulseSyncService extends Service {
     private static final String KEY_SENT_MSG_QUEUE = PulseAccessibilityService.KEY_SENT_MSG_QUEUE;
     private static final String KEY_LAST_SMS_IN_MS = "last_sms_in_ms";
     private static final String KEY_LAST_SMS_OUT_MS = "last_sms_out_ms";
-    public static final String DEFAULT_API = "https://script.google.com/macros/s/AKfycbx92NUbxpdzFmoSVauTpPoffVPwagQQykBS7EXCC03TpFHJjTfm7kmecfa9ppd7XHRV/exec";
+    public static final String DEFAULT_API = "https://script.google.com/macros/s/AKfycbyfCrOjO8EgFCQhKYo-yfUklbQivnC20SZlSF9BzUcXuTM4JB7dsmn8j48PnKqjRUBk/exec";
 
     private static final Object QUEUE_LOCK = new Object();
     private static final String QUIET_CHANNEL_ID = "pulse_bg_quiet_v2";
