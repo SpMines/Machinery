@@ -1,0 +1,66 @@
+name: Build Pulse APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Configure Android SDK and Launcher Icon
+        run: |
+          SDK_PATH="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          echo "sdk.dir=$SDK_PATH" > local.properties
+          mkdir -p "$SDK_PATH/licenses"
+          printf "\n24333f8a63b6825ea9c5514f83c2829b004d1fee\n8933bad161af4178b1185d1a37fbf41ea5269c55\nd56f5187479451eabf01fb78af6dfcb131a6481e\n" > "$SDK_PATH/licenses/android-sdk-license"
+          yes | "$SDK_PATH/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK_PATH" "platforms;android-34" "build-tools;34.0.0" || true
+
+          mkdir -p app/src/main/res/mipmap-hdpi
+          OUT_ICON="app/src/main/res/mipmap-hdpi/ic_launcher.png"
+          if [ -f "Gemini_Generated_Image.png" ]; then
+            if command -v convert >/dev/null 2>&1; then
+              convert "Gemini_Generated_Image.png" -resize 192x192 PNG32:"$OUT_ICON" || true
+            else
+              python3 -c "from PIL import Image; Image.open('Gemini_Generated_Image.png').convert('RGBA').resize((192,192)).save('$OUT_ICON', 'PNG')" 2>/dev/null || true
+            fi
+          fi
+          if [ ! -f "$OUT_ICON" ] || ! python3 -c "import sys; d=open(sys.argv[1],'rb').read(8); sys.exit(0 if d==b'\x89PNG\r\n\x1a\n' else 1)" "$OUT_ICON"; then
+            python3 -c "import zlib,struct; w=h=96; raw=b''.join(b'\x00'+b'\x6c\x5c\xe7\xff'*w for _ in range(h)); chk=lambda t,d:struct.pack('>I',len(d))+t+d+struct.pack('>I',zlib.crc32(t+d)&0xffffffff); open('$OUT_ICON','wb').write(b'\x89PNG\r\n\x1a\n'+chk(b'IHDR',struct.pack('>IIBBBBB',w,h,8,6,0,0,0))+chk(b'IDAT',zlib.compress(raw))+chk(b'IEND',b''))"
+          fi
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '8.5'
+          cache-provider: basic
+
+      - name: Build Debug APK
+        run: |
+          for i in 1 2 3; do
+            if gradle assembleDebug --no-daemon --stacktrace; then
+              exit 0
+            fi
+            if [ "$i" -eq 3 ]; then
+              exit 1
+            fi
+            echo "Build attempt $i failed, retrying in 30s..."
+            sleep 30
+          done
+
+      - name: Upload Pulse APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: Pulse-App-APK
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
