@@ -13,8 +13,6 @@
   :root {
     --bg0: #060609;
     --bg1: #0e0e14;
-    --bg2: #15151f;
-    --bg3: #1e1e2b;
     --card: linear-gradient(145deg, #171722 0%, #0d0d13 100%);
     --card2: linear-gradient(145deg, #212130 0%, #111119 100%);
     --border: rgba(255,255,255,0.08);
@@ -24,10 +22,9 @@
     --green: #22c55e;
     --amber: #f59e0b;
     --red: #ef4444;
-    --grey: #9ca3af;
     --r: 16px;
     --rs: 12px;
-    --nav-h: 68px;
+    --nav-h: 72px;
   }
 
   * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
@@ -41,61 +38,48 @@
   }
   button, input, select, textarea { font-family: 'Jost', sans-serif; }
   button:active { transform: scale(0.97); }
-  @media (prefers-reduced-motion: reduce) {
-    *, *::before, *::after { transition: none !important; animation: none !important; }
-  }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
 
   /* Thin Top-Bar Lazy Loading Progress Line */
-  #topLoader {
-    position: fixed; top: 0; left: 0; width: 100%; height: 3px; z-index: 10000;
-    pointer-events: none;
-  }
+  #topLoader { position: fixed; top: 0; left: 0; width: 100%; height: 3px; z-index: 10000; pointer-events: none; }
   #topLoaderBar {
     height: 100%; width: 0%; opacity: 0;
     background: linear-gradient(90deg, #ffffff, #22c55e, #f59e0b);
     box-shadow: 0 0 10px rgba(255,255,255,0.45);
     transition: width 0.22s ease, opacity 0.25s ease;
   }
+  #fxCanvas { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 9500; }
 
-  /* Confetti Canvas */
-  #fxCanvas {
-    position: fixed; inset: 0; width: 100%; height: 100%;
-    pointer-events: none; z-index: 9500;
-  }
-
-  /* Auth View */
-  #authView {
+  /* First-Time Basic Profile Onboarding (No User ID / PIN) */
+  #onboardView {
     min-height: 100vh; display: none; align-items: center; justify-content: center;
     padding: 24px 16px;
   }
-  .auth-box {
+  .ob-box {
     width: 100%; max-width: 400px;
     background: var(--card); border: 1px solid var(--border-hi);
     border-radius: 22px; padding: 26px 20px;
     box-shadow: 0 24px 60px rgba(0,0,0,0.75);
   }
   .brand-orb {
-    width: 52px; height: 52px; border-radius: 16px; margin: 0 auto 12px;
+    width: 54px; height: 54px; border-radius: 16px; margin: 0 auto 12px;
     background: linear-gradient(145deg, #2d2d3e, #101018);
     border: 1px solid var(--border-hi);
     box-shadow: inset 0 2px 6px rgba(255,255,255,0.22), 0 10px 24px rgba(0,0,0,0.6);
-    display: grid; place-items: center; font-size: 22px; font-weight: 800; color: #fff;
+    display: grid; place-items: center; font-size: 24px; font-weight: 800; color: #fff;
   }
-  .auth-box h1 { text-align: center; font-size: 24px; font-weight: 800; letter-spacing: 0.3px; }
-  .auth-box .sub { text-align: center; font-size: 13px; color: var(--muted); margin: 4px 0 18px; }
-  .seg-tabs {
-    display: grid; grid-template-columns: 1fr 1fr; gap: 6px;
-    background: #09090e; border: 1px solid var(--border);
-    border-radius: 12px; padding: 4px; margin-bottom: 16px;
-  }
-  .seg-btn {
-    border: none; background: transparent; color: var(--muted);
-    font-weight: 600; font-size: 13px; padding: 9px 10px; border-radius: 9px; cursor: pointer;
-    transition: all 0.18s ease;
-  }
-  .seg-btn.active { background: #fff; color: #060609; font-weight: 700; }
+  .ob-box h1 { text-align: center; font-size: 24px; font-weight: 800; }
+  .ob-box .sub { text-align: center; font-size: 13px; color: var(--muted); margin: 4px 0 20px; }
 
-  /* App Shell */
+  .gender-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .g-pill {
+    border: 1px solid var(--border-hi); background: #0a0a10; color: var(--muted);
+    padding: 10px 6px; border-radius: 11px; font-size: 13px; font-weight: 600; cursor: pointer;
+    text-align: center; transition: all 0.16s ease;
+  }
+  .g-pill.active { background: #fff; color: #060609; border-color: #fff; font-weight: 700; }
+
+  /* Main App Shell */
   #appView {
     display: none; min-height: 100vh; width: 100%; max-width: 560px; margin: 0 auto;
     padding-bottom: calc(var(--nav-h) + env(safe-area-inset-bottom, 10px) + 22px);
@@ -105,24 +89,22 @@
     position: sticky; top: 0; z-index: 200;
     display: flex; align-items: center; justify-content: space-between; gap: 10px;
     padding: calc(env(safe-area-inset-top, 6px) + 10px) 16px 12px;
-    background: rgba(8,8,12,0.9); backdrop-filter: blur(14px);
+    background: rgba(8,8,12,0.92); backdrop-filter: blur(14px);
     border-bottom: 1px solid var(--border);
   }
   .hdr-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
-  .ico-3d {
-    width: 36px; height: 36px; border-radius: 12px; flex-shrink: 0;
+  .avatar-3d {
+    width: 38px; height: 38px; border-radius: 12px; flex-shrink: 0;
     background: linear-gradient(145deg, #2a2a3a, #101017);
     border: 1px solid var(--border-hi);
     box-shadow: inset 0 1px 4px rgba(255,255,255,0.2), 0 6px 14px rgba(0,0,0,0.55);
-    display: grid; place-items: center; font-size: 15px; font-weight: 800; color: #fff;
+    display: grid; place-items: center; font-size: 16px; font-weight: 800; color: #fff;
   }
-  .hdr-meta { min-width: 0; }
   .hdr-name { font-size: 15.5px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .hdr-sub { font-size: 11.5px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
   .dot-live { width: 7px; height: 7px; border-radius: 50%; background: var(--green); display: inline-block; }
   .dot-off { background: var(--amber); }
 
-  .hdr-actions { display: flex; align-items: center; gap: 8px; }
   .icon-btn {
     position: relative; width: 38px; height: 38px; border-radius: 12px;
     border: 1px solid var(--border); background: #12121b; color: #fff;
@@ -135,50 +117,38 @@
     border: 2px solid #08080c;
   }
 
-  /* Content Container */
   .page-wrap { padding: 14px 16px 12px; }
-  .screen { display: none; animation: fadeIn 0.18s ease; }
+  .screen { display: none; animation: fadeIn 0.16s ease; }
   .screen.active { display: block; }
   @keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
 
-  /* Cards & Grid */
+  .tab-bar-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    margin-bottom: 12px;
+  }
+  .tab-bar-head h2 { font-size: 18px; font-weight: 800; }
+
   .card {
     background: var(--card); border: 1px solid var(--border);
     border-radius: var(--r); padding: 16px; margin-bottom: 14px;
     box-shadow: 0 10px 26px rgba(0,0,0,0.38);
   }
   .card-hi { background: var(--card2); border-color: var(--border-hi); }
-  .card-head {
-    display: flex; align-items: center; justify-content: space-between; gap: 8px;
-    margin-bottom: 12px;
-  }
-  .card-title { font-size: 15px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
+  .card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
+  .card-title { font-size: 15px; font-weight: 700; }
   .sec-sub { font-size: 12px; color: var(--muted); }
 
   .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
   .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-  .stat-tile {
-    background: #0c0c12; border: 1px solid var(--border);
-    border-radius: var(--rs); padding: 12px;
-  }
-  .stat-lbl { font-size: 11px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; }
-  .stat-val { font-size: 22px; font-weight: 800; margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .stat-tile { background: #0c0c12; border: 1px solid var(--border); border-radius: var(--rs); padding: 11px; }
+  .stat-lbl { font-size: 10.5px; color: var(--muted); font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; }
+  .stat-val { font-size: 21px; font-weight: 800; margin-top: 2px; font-variant-numeric: tabular-nums; }
   .stat-note { font-size: 11px; color: var(--muted); margin-top: 2px; }
 
-  /* Progress Bars */
-  .bar-track {
-    width: 100%; height: 8px; border-radius: 999px; background: rgba(255,255,255,0.08);
-    overflow: hidden; margin-top: 8px;
-  }
-  .bar-fill {
-    height: 100%; border-radius: 999px; width: 0%;
-    background: linear-gradient(90deg, #e5e7eb, #22c55e);
-    transition: width 0.45s cubic-bezier(.22,1,.36,1);
-  }
+  .bar-track { width: 100%; height: 8px; border-radius: 999px; background: rgba(255,255,255,0.08); overflow: hidden; margin-top: 8px; }
+  .bar-fill { height: 100%; border-radius: 999px; width: 0%; background: linear-gradient(90deg, #e5e7eb, #22c55e); transition: width 0.45s cubic-bezier(.22,1,.36,1); }
   .bar-fill.amber { background: linear-gradient(90deg, #f59e0b, #fde047); }
-  .bar-fill.red { background: linear-gradient(90deg, #ef4444, #f87171); }
 
-  /* Buttons */
   .btn {
     display: inline-flex; align-items: center; justify-content: center; gap: 6px;
     border-radius: 12px; padding: 10px 14px; font-size: 13px; font-weight: 600;
@@ -195,53 +165,28 @@
   .btn-sm { padding: 6px 10px; font-size: 12px; min-height: 32px; border-radius: 9px; }
   .btn-full { width: 100%; }
 
-  /* Inputs */
   .field { margin-bottom: 12px; }
   .field label { display: block; font-size: 12px; font-weight: 600; color: var(--muted); margin-bottom: 5px; }
-  .inp {
-    width: 100%; background: #0a0a10; color: #fff;
-    border: 1px solid var(--border-hi); border-radius: 11px;
-    padding: 10px 12px; font-size: 13.5px; outline: none;
-  }
-  .inp:focus { border-color: #ffffff; }
-  textarea.inp { resize: vertical; min-height: 68px; }
+  .inp { width: 100%; background: #0a0a10; color: #fff; border: 1px solid var(--border-hi); border-radius: 11px; padding: 10px 12px; font-size: 13.5px; outline: none; }
+  .inp:focus { border-color: #fff; }
+  textarea.inp { resize: vertical; min-height: 64px; }
 
-  /* Sub-tabs & Chips */
-  .sub-tabs {
-    display: flex; gap: 6px; background: #0b0b11; border: 1px solid var(--border);
-    border-radius: 13px; padding: 4px; margin-bottom: 14px;
-  }
-  .sub-tab {
-    flex: 1; border: none; background: transparent; color: var(--muted);
-    font-size: 12.5px; font-weight: 600; padding: 8px 6px; border-radius: 9px; cursor: pointer;
-    transition: all 0.16s ease;
-  }
+  .sub-tabs { display: flex; gap: 6px; background: #0b0b11; border: 1px solid var(--border); border-radius: 13px; padding: 4px; margin-bottom: 14px; }
+  .sub-tab { flex: 1; border: none; background: transparent; color: var(--muted); font-size: 12.5px; font-weight: 600; padding: 8px 6px; border-radius: 9px; cursor: pointer; }
   .sub-tab.active { background: #fff; color: #060609; font-weight: 700; }
 
   .chips { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px; margin-bottom: 12px; scrollbar-width: none; }
   .chips::-webkit-scrollbar { display: none; }
-  .chip {
-    flex-shrink: 0; border: 1px solid var(--border); background: #0d0d14; color: var(--muted);
-    font-size: 12px; font-weight: 600; padding: 6px 12px; border-radius: 999px; cursor: pointer;
-  }
+  .chip { flex-shrink: 0; border: 1px solid var(--border); background: #0d0d14; color: var(--muted); font-size: 12px; font-weight: 600; padding: 6px 12px; border-radius: 999px; cursor: pointer; }
   .chip.active { background: #fff; color: #060609; border-color: #fff; }
 
-  /* Badges */
-  .badge {
-    display: inline-flex; align-items: center; gap: 4px;
-    padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 700; white-space: nowrap;
-  }
+  .badge { display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 700; white-space: nowrap; }
   .b-ok { background: rgba(34,197,94,0.16); color: #86efac; border: 1px solid rgba(34,197,94,0.35); }
   .b-warn { background: rgba(245,158,11,0.16); color: #fde047; border: 1px solid rgba(245,158,11,0.35); }
   .b-err { background: rgba(239,68,68,0.18); color: #fca5a5; border: 1px solid rgba(239,68,68,0.4); }
   .b-neu { background: rgba(255,255,255,0.08); color: #d4d4df; border: 1px solid rgba(255,255,255,0.14); }
 
-  /* Task / Item Rows */
-  .item-card {
-    background: #101018; border: 1px solid var(--border);
-    border-radius: 14px; padding: 13px 14px; margin-bottom: 10px;
-    transition: border-color 0.16s ease;
-  }
+  .item-card { background: #101018; border: 1px solid var(--border); border-radius: 14px; padding: 13px 14px; margin-bottom: 10px; }
   .item-card.done { opacity: 0.68; border-color: rgba(34,197,94,0.28); }
   .item-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
   .item-title { font-size: 14.5px; font-weight: 600; line-height: 1.3; word-break: break-word; }
@@ -250,144 +195,97 @@
   .item-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 9px; }
   .item-acts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; padding-top: 10px; border-top: 1px solid rgba(255,255,255,0.06); }
 
-  /* Switch Toggle */
   .switch { position: relative; width: 44px; height: 24px; flex-shrink: 0; }
   .switch input { opacity: 0; width: 0; height: 0; }
-  .slider {
-    position: absolute; inset: 0; border-radius: 999px; background: #262634;
-    border: 1px solid var(--border-hi); cursor: pointer; transition: 0.2s;
-  }
-  .slider::before {
-    content: ""; position: absolute; width: 18px; height: 18px; left: 2px; top: 2px;
-    border-radius: 50%; background: #fff; transition: 0.2s;
-  }
+  .slider { position: absolute; inset: 0; border-radius: 999px; background: #262634; border: 1px solid var(--border-hi); cursor: pointer; transition: 0.2s; }
+  .slider::before { content: ""; position: absolute; width: 18px; height: 18px; left: 2px; top: 2px; border-radius: 50%; background: #fff; transition: 0.2s; }
   .switch input:checked + .slider { background: var(--green); border-color: var(--green); }
   .switch input:checked + .slider::before { transform: translateX(20px); }
 
-  /* Mind Map Canvas */
-  .mm-toolbar {
-    display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px;
-  }
+  /* Mind Map */
+  .mm-toolbar { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
   .mm-stage {
-    position: relative; width: 100%; height: 390px; overflow: hidden;
+    position: relative; width: 100%; height: 370px; overflow: hidden;
     border-radius: 14px; border: 1px solid var(--border-hi);
     background: radial-gradient(circle, rgba(255,255,255,0.06) 1px, transparent 1px), #08080d;
-    background-size: 20px 20px;
-    touch-action: none; user-select: none;
+    background-size: 20px 20px; touch-action: none; user-select: none;
   }
-  #mmViewport {
-    position: absolute; left: 0; top: 0; width: 1600px; height: 1200px;
-    transform-origin: 0 0;
-  }
+  #mmViewport { position: absolute; left: 0; top: 0; width: 1600px; height: 1200px; transform-origin: 0 0; }
   #mmEdges { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
   .mm-node {
-    position: absolute; min-width: 112px; max-width: 180px;
-    padding: 9px 12px; border-radius: 12px; cursor: grab;
-    background: linear-gradient(145deg, #242433, #12121b);
-    border: 1.5px solid rgba(255,255,255,0.22);
-    box-shadow: 0 8px 20px rgba(0,0,0,0.55);
-    color: #fff; font-size: 12.5px; font-weight: 600; text-align: center;
-    word-break: break-word;
+    position: absolute; min-width: 110px; max-width: 175px; padding: 9px 12px; border-radius: 12px; cursor: grab;
+    background: linear-gradient(145deg, #242433, #12121b); border: 1.5px solid rgba(255,255,255,0.22);
+    box-shadow: 0 8px 20px rgba(0,0,0,0.55); color: #fff; font-size: 12.5px; font-weight: 600; text-align: center;
   }
-  .mm-node.root { background: linear-gradient(145deg, #ffffff, #d4d4dc); color: #060609; font-weight: 800; border-color: #fff; }
+  .mm-node.root { background: linear-gradient(145deg, #fff, #d4d4dc); color: #060609; font-weight: 800; border-color: #fff; }
   .mm-node.goal { border-color: #22c55e; }
   .mm-node.selected { outline: 2px solid #f59e0b; outline-offset: 2px; }
 
-  /* Achievements Grid */
   .ach-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-  .ach-card {
-    background: #0d0d14; border: 1px solid var(--border); border-radius: 14px;
-    padding: 12px; display: flex; flex-direction: column; gap: 6px;
-  }
+  .ach-card { background: #0d0d14; border: 1px solid var(--border); border-radius: 14px; padding: 12px; display: flex; flex-direction: column; gap: 5px; }
   .ach-card.unlocked { background: linear-gradient(145deg, #1b221c, #0e1210); border-color: rgba(34,197,94,0.45); }
-  .ach-ico { font-size: 22px; }
-  .ach-name { font-size: 13px; font-weight: 700; }
-  .ach-desc { font-size: 11.5px; color: var(--muted); line-height: 1.35; }
 
-  /* Ring Gauge */
   .ring-wrap { display: flex; align-items: center; gap: 16px; }
   .ring-box { position: relative; width: 88px; height: 88px; flex-shrink: 0; }
   .ring-box svg { transform: rotate(-90deg); width: 88px; height: 88px; }
-  .ring-pct {
-    position: absolute; inset: 0; display: grid; place-items: center;
-    font-size: 19px; font-weight: 800; font-variant-numeric: tabular-nums;
-  }
+  .ring-pct { position: absolute; inset: 0; display: grid; place-items: center; font-size: 19px; font-weight: 800; }
 
-  /* Bottom Navigation */
+  /* Bottom 3D Icon Navigation */
   .bottom-nav {
     position: fixed; bottom: 0; left: 50%; transform: translateX(-50%);
     width: 100%; max-width: 560px; z-index: 300;
     height: calc(var(--nav-h) + env(safe-area-inset-bottom, 0px));
     padding-bottom: env(safe-area-inset-bottom, 0px);
-    background: rgba(10,10,15,0.95); backdrop-filter: blur(18px);
+    background: rgba(10,10,16,0.96); backdrop-filter: blur(18px);
     border-top: 1px solid var(--border-hi);
     display: grid; grid-template-columns: repeat(5, 1fr);
+    box-shadow: 0 -10px 30px rgba(0,0,0,0.65);
   }
   .nav-item {
     border: none; background: transparent; color: var(--muted);
     display: flex; flex-direction: column; align-items: center; justify-content: center;
-    gap: 3px; cursor: pointer; font-size: 11px; font-weight: 600;
-    transition: color 0.16s ease;
+    gap: 4px; cursor: pointer; font-size: 11px; font-weight: 600;
   }
-  .nav-ico {
-    width: 30px; height: 26px; border-radius: 9px;
-    display: grid; place-items: center; font-size: 16px;
-    transition: all 0.18s ease;
+  .nav-ico-3d {
+    width: 34px; height: 32px; border-radius: 11px;
+    background: linear-gradient(145deg, #242434, #101018);
+    border: 1px solid rgba(255,255,255,0.1);
+    box-shadow: 0 5px 12px rgba(0,0,0,0.55), inset 0 1px 2px rgba(255,255,255,0.16);
+    display: grid; place-items: center; font-size: 15px; transition: all 0.18s ease;
   }
   .nav-item.active { color: #fff; font-weight: 700; }
-  .nav-item.active .nav-ico {
-    background: linear-gradient(145deg, #2d2d3e, #151520);
-    border: 1px solid var(--border-hi);
-    box-shadow: 0 4px 12px rgba(0,0,0,0.6), inset 0 1px 2px rgba(255,255,255,0.2);
+  .nav-item.active .nav-ico-3d {
+    background: linear-gradient(145deg, #ffffff, #cbd5e1);
+    color: #060609; border-color: #fff; transform: translateY(-2px);
+    box-shadow: 0 8px 16px rgba(255,255,255,0.18);
   }
 
-  /* Modals */
-  .modal-bg {
-    position: fixed; inset: 0; z-index: 900;
-    background: rgba(0,0,0,0.72); backdrop-filter: blur(6px);
-    display: none; align-items: flex-end; justify-content: center;
-  }
+  /* Modals & Overlays */
+  .modal-bg { position: fixed; inset: 0; z-index: 900; background: rgba(0,0,0,0.74); backdrop-filter: blur(6px); display: none; align-items: flex-end; justify-content: center; }
   .modal-bg.open { display: flex; }
   .modal-sheet {
     width: 100%; max-width: 560px; max-height: 88vh; overflow-y: auto;
     background: linear-gradient(180deg, #161621 0%, #0b0b10 100%);
     border-top: 1px solid var(--border-hi); border-radius: 22px 22px 0 0;
     padding: 18px 18px calc(env(safe-area-inset-bottom, 12px) + 18px);
-    animation: slideUp 0.2s ease;
   }
-  @keyframes slideUp { from { transform: translateY(30px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
   .modal-hdr { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
   .modal-hdr h3 { font-size: 17px; font-weight: 700; }
 
-  /* Ringing Banner */
-  #alarmRingOverlay {
-    position: fixed; inset: 0; z-index: 9800; display: none;
-    align-items: center; justify-content: center; padding: 20px;
-    background: rgba(5,5,9,0.92); backdrop-filter: blur(10px);
-  }
+  #alarmRingOverlay { position: fixed; inset: 0; z-index: 9800; display: none; align-items: center; justify-content: center; padding: 20px; background: rgba(5,5,9,0.92); backdrop-filter: blur(10px); }
   #alarmRingOverlay.open { display: flex; }
-  .ring-card {
-    width: 100%; max-width: 360px; text-align: center;
-    background: var(--card2); border: 1px solid var(--amber);
-    border-radius: 22px; padding: 26px 20px;
-  }
+  .ring-card { width: 100%; max-width: 360px; text-align: center; background: var(--card2); border: 1px solid var(--amber); border-radius: 22px; padding: 26px 20px; }
 
-  /* Toast */
   #toast {
     position: fixed; top: calc(env(safe-area-inset-top, 10px) + 14px); left: 50%;
     transform: translate(-50%, -20px); z-index: 9999; max-width: 92vw;
     background: #1b1b28; color: #fff; border: 1px solid var(--border-hi);
     padding: 10px 16px; border-radius: 12px; font-size: 13px; font-weight: 600;
-    box-shadow: 0 12px 30px rgba(0,0,0,0.7); opacity: 0; pointer-events: none;
-    transition: all 0.22s ease;
+    box-shadow: 0 12px 30px rgba(0,0,0,0.7); opacity: 0; pointer-events: none; transition: all 0.22s ease;
   }
   #toast.show { opacity: 1; transform: translate(-50%, 0); }
-
-  .empty { text-align: center; padding: 26px 14px; color: var(--muted); font-size: 13px; }
-  .day-pill {
-    padding: 6px 9px; border-radius: 8px; font-size: 11.5px; font-weight: 700;
-    border: 1px solid var(--border); background: #0b0b10; color: var(--muted); cursor: pointer;
-  }
+  .empty { text-align: center; padding: 24px 12px; color: var(--muted); font-size: 13px; }
+  .day-pill { padding: 6px 9px; border-radius: 8px; font-size: 11.5px; font-weight: 700; border: 1px solid var(--border); background: #0b0b10; color: var(--muted); cursor: pointer; }
   .day-pill.on { background: #fff; color: #060609; border-color: #fff; }
 </style>
 </head>
@@ -396,51 +294,36 @@
 <div id="topLoader"><div id="topLoaderBar"></div></div>
 <canvas id="fxCanvas"></canvas>
 
-<!-- AUTH VIEW -->
-<div id="authView">
-  <div class="auth-box">
+<!-- FIRST-TIME BASIC DETAILS ONBOARDING (NO USER ID / NO PIN) -->
+<div id="onboardView">
+  <div class="ob-box">
     <div class="brand-orb">P</div>
-    <h1>Pulse Life OS</h1>
-    <p class="sub">Tasks · Alarms · Goals · Mind Map · XP Game</p>
+    <h1>Welcome to Pulse</h1>
+    <p class="sub">Enter your basic details once to personalize your Life OS</p>
 
-    <div class="seg-tabs">
-      <button class="seg-btn active" id="authTabLogin" onclick="setAuthMode('login')">Sign In</button>
-      <button class="seg-btn" id="authTabReg" onclick="setAuthMode('register')">Create Account</button>
+    <div class="field">
+      <label>Your Full Name</label>
+      <input class="inp" id="obName" type="text" placeholder="e.g. Rahul Sharma" />
     </div>
-
-    <div id="loginForm">
+    <div class="grid-2">
       <div class="field">
-        <label>User ID</label>
-        <input class="inp" id="lUser" type="text" placeholder="e.g. owner" autocomplete="username" />
+        <label>Age</label>
+        <input class="inp" id="obAge" type="number" min="10" max="99" placeholder="e.g. 24" />
       </div>
       <div class="field">
-        <label>PIN (4–6 digits)</label>
-        <input class="inp" id="lPin" type="password" inputmode="numeric" maxlength="6" placeholder="••••" />
+        <label>Phone (Optional)</label>
+        <input class="inp" id="obPhone" type="tel" placeholder="10-digit" />
       </div>
-      <button class="btn btn-white btn-full" id="btnLogin" onclick="doLogin()">Enter Pulse</button>
     </div>
-
-    <div id="regForm" style="display:none;">
-      <div class="field">
-        <label>Display Name</label>
-        <input class="inp" id="rName" type="text" placeholder="Your full name" />
+    <div class="field">
+      <label>Gender</label>
+      <div class="gender-grid" id="obGenderGrid">
+        <button type="button" class="g-pill active" data-g="Male" onclick="pickGender('Male',this)">Male</button>
+        <button type="button" class="g-pill" data-g="Female" onclick="pickGender('Female',this)">Female</button>
+        <button type="button" class="g-pill" data-g="Other" onclick="pickGender('Other',this)">Other</button>
       </div>
-      <div class="field">
-        <label>Choose User ID</label>
-        <input class="inp" id="rUser" type="text" placeholder="lowercase letters/numbers" />
-      </div>
-      <div class="grid-2">
-        <div class="field">
-          <label>PIN (4–6 digits)</label>
-          <input class="inp" id="rPin" type="password" inputmode="numeric" maxlength="6" placeholder="1234" />
-        </div>
-        <div class="field">
-          <label>Phone (Optional)</label>
-          <input class="inp" id="rPhone" type="tel" placeholder="10-digit" />
-        </div>
-      </div>
-      <button class="btn btn-white btn-full" id="btnReg" onclick="doRegister()">Request Account</button>
     </div>
+    <button class="btn btn-white btn-full" id="btnStartPulse" onclick="completeOnboarding()">Get Started</button>
   </div>
 </div>
 
@@ -448,90 +331,71 @@
 <div id="appView">
   <header class="app-hdr">
     <div class="hdr-left">
-      <div class="ico-3d" id="hdrAvatar">P</div>
-      <div class="hdr-meta">
-        <div class="hdr-name" id="hdrName">Pulse Player</div>
+      <div class="avatar-3d" id="hdrAvatar">P</div>
+      <div style="min-width:0;">
+        <div class="hdr-name" id="hdrName">Pulse</div>
         <div class="hdr-sub">
           <span class="dot-live" id="syncDot"></span>
           <span id="hdrRank">Lv 1 · Bronze</span>
         </div>
       </div>
     </div>
-    <div class="hdr-actions">
-      <button class="icon-btn" title="Refresh Sync" onclick="syncAll(false)">↻</button>
-      <button class="icon-btn" title="Notifications" onclick="openModal('notifModal')">
-        🔔<span class="notif-badge" id="notifCount">0</span>
-      </button>
-    </div>
+    <!-- Top-right Refresh removed — Notification Center only -->
+    <button class="icon-btn" title="Notifications" onclick="openModal('notifModal')">
+      🔔<span class="notif-badge" id="notifCount">0</span>
+    </button>
   </header>
 
   <div class="page-wrap">
 
     <!-- ==================== SCREEN 1: HOME ==================== -->
     <section id="scr-home" class="screen active">
-      <!-- Level & XP Hero -->
+      <div class="tab-bar-head">
+        <h2>Home</h2>
+        <button class="btn btn-sm" onclick="syncAll(false)">↻ Refresh</button>
+      </div>
+
       <div class="card card-hi">
         <div class="card-head">
           <div>
             <div class="sec-sub" id="homeDate">Today</div>
-            <div style="font-size:21px;font-weight:800;margin-top:2px;" id="homeGreet">Welcome back</div>
+            <div style="font-size:21px;font-weight:800;margin-top:2px;" id="homeGreet">Welcome</div>
           </div>
           <span class="badge b-ok" id="homeLeague">Bronze League</span>
         </div>
 
         <div class="grid-3" style="margin-bottom:12px;">
-          <div class="stat-tile">
-            <div class="stat-lbl">Level</div>
-            <div class="stat-val" id="hLevel">1</div>
-          </div>
-          <div class="stat-tile">
-            <div class="stat-lbl">Total XP</div>
-            <div class="stat-val" id="hXp">0</div>
-          </div>
-          <div class="stat-tile">
-            <div class="stat-lbl">Streak</div>
-            <div class="stat-val" id="hStreak">0d</div>
-          </div>
+          <div class="stat-tile"><div class="stat-lbl">Level</div><div class="stat-val" id="hLevel">1</div></div>
+          <div class="stat-tile"><div class="stat-lbl">Total XP</div><div class="stat-val" id="hXp">0</div></div>
+          <div class="stat-tile"><div class="stat-lbl">Streak</div><div class="stat-val" id="hStreak">0d</div></div>
         </div>
 
         <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--muted);">
-          <span id="hNextLvlLbl">Next level progress</span>
+          <span id="hNextLvlLbl">Next level</span>
           <strong style="color:#fff;" id="hNextLvlVal">0 / 50 XP</strong>
         </div>
         <div class="bar-track"><div class="bar-fill" id="hXpBar"></div></div>
 
-        <!-- Explicit 1-Per-Day Login XP Claim (Never auto-triggers on reopen) -->
         <div id="dailyClaimRow" style="margin-top:12px;display:none;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border-radius:12px;background:#0b0b10;border:1px solid rgba(245,158,11,0.35);">
           <div>
-            <div style="font-size:13px;font-weight:700;color:#fde047;">Daily Check-In Bonus Ready</div>
+            <div style="font-size:13px;font-weight:700;color:#fde047;">Daily Check-In Ready</div>
             <div style="font-size:11.5px;color:var(--muted);">Claim once per day (+25 XP)</div>
           </div>
           <button class="btn btn-amber btn-sm" id="btnClaimDaily" onclick="claimDailyBonus()">Claim +25 XP</button>
         </div>
       </div>
 
-      <!-- Today Progress & Quick Actions -->
       <div class="card">
         <div class="card-head">
           <div class="card-title">Today's Quests</div>
           <span class="badge b-neu" id="hTodayPct">0%</span>
         </div>
         <div class="grid-3">
-          <div class="stat-tile">
-            <div class="stat-lbl">Done</div>
-            <div class="stat-val" style="color:var(--green);" id="hDone">0</div>
-          </div>
-          <div class="stat-tile">
-            <div class="stat-lbl">Pending</div>
-            <div class="stat-val" style="color:var(--amber);" id="hPending">0</div>
-          </div>
-          <div class="stat-tile">
-            <div class="stat-lbl">Overdue</div>
-            <div class="stat-val" style="color:var(--red);" id="hOverdue">0</div>
-          </div>
+          <div class="stat-tile"><div class="stat-lbl">Done</div><div class="stat-val" style="color:var(--green);" id="hDone">0</div></div>
+          <div class="stat-tile"><div class="stat-lbl">Pending</div><div class="stat-val" style="color:var(--amber);" id="hPending">0</div></div>
+          <div class="stat-tile"><div class="stat-lbl">Overdue</div><div class="stat-val" style="color:var(--red);" id="hOverdue">0</div></div>
         </div>
         <div class="bar-track"><div class="bar-fill" id="hTodayBar"></div></div>
-
         <div class="grid-3" style="margin-top:14px;">
           <button class="btn btn-sm" onclick="openTaskModal()">+ Task</button>
           <button class="btn btn-sm" onclick="openReminderModal()">+ Reminder</button>
@@ -539,34 +403,28 @@
         </div>
       </div>
 
-      <!-- Upcoming Alarms & Reminders Preview -->
       <div class="card">
         <div class="card-head">
-          <div class="card-title">Active Reminders & Alarms</div>
+          <div class="card-title">Upcoming Reminders & Alarms</div>
           <button class="btn btn-ghost btn-sm" onclick="goNav('tasks','alarms')">Manage</button>
         </div>
         <div id="homeUpcomingList"></div>
-      </div>
-
-      <!-- Native Permission Alert Card (Only shown in APK if something missing) -->
-      <div class="card" id="homePermCard" style="display:none;border-color:rgba(245,158,11,0.45);">
-        <div class="card-head">
-          <div class="card-title" style="color:#fde047;">⚠ Device Sync Permissions Pending</div>
-        </div>
-        <div class="sec-sub" style="margin-bottom:10px;">Enable exact alarms, notifications & background sync so you never miss an alert.</div>
-        <button class="btn btn-amber btn-full btn-sm" onclick="openNativeWizard()">Open Direct Setup Wizard</button>
       </div>
     </section>
 
     <!-- ==================== SCREEN 2: TASKS, REMINDERS & ALARMS ==================== -->
     <section id="scr-tasks" class="screen">
+      <div class="tab-bar-head">
+        <h2>Tasks & Schedule</h2>
+        <button class="btn btn-sm" onclick="syncAll(false)">↻ Refresh</button>
+      </div>
+
       <div class="sub-tabs" id="tasksSubTabs">
         <button class="sub-tab active" data-sub="list" onclick="setSubTab('tasks','list')">Tasks</button>
         <button class="sub-tab" data-sub="reminders" onclick="setSubTab('tasks','reminders')">Reminders</button>
         <button class="sub-tab" data-sub="alarms" onclick="setSubTab('tasks','alarms')">Smart Alarms</button>
       </div>
 
-      <!-- Sub: Tasks -->
       <div id="sub-tasks-list">
         <div style="display:flex;gap:8px;margin-bottom:10px;">
           <input class="inp" id="taskSearch" placeholder="Search tasks..." oninput="renderTasks()" />
@@ -582,26 +440,18 @@
         <div id="tasksList"></div>
       </div>
 
-      <!-- Sub: Reminders -->
       <div id="sub-tasks-reminders" style="display:none;">
         <div class="card-head">
-          <div>
-            <div class="card-title">Reminder Center</div>
-            <div class="sec-sub">Synced with Desktop Dash & Phone</div>
-          </div>
-          <button class="btn btn-white btn-sm" onclick="openReminderModal()">+ Add Reminder</button>
+          <div class="card-title">Reminder Center</div>
+          <button class="btn btn-white btn-sm" onclick="openReminderModal()">+ Reminder</button>
         </div>
         <div id="remindersList"></div>
       </div>
 
-      <!-- Sub: Smart Alarms -->
       <div id="sub-tasks-alarms" style="display:none;">
         <div class="card-head">
-          <div>
-            <div class="card-title">Smart Alarm Center</div>
-            <div class="sec-sub">Uses Native Android AlarmManager when in APK</div>
-          </div>
-          <button class="btn btn-white btn-sm" onclick="openAlarmModal()">+ Add Alarm</button>
+          <div class="card-title">Smart Alarm Center</div>
+          <button class="btn btn-white btn-sm" onclick="openAlarmModal()">+ Alarm</button>
         </div>
         <div id="alarmsList"></div>
       </div>
@@ -609,35 +459,32 @@
 
     <!-- ==================== SCREEN 3: GOALS & MIND MAP ==================== -->
     <section id="scr-goals" class="screen">
+      <div class="tab-bar-head">
+        <h2>Goals & Mind Map</h2>
+        <button class="btn btn-sm" onclick="syncAll(false)">↻ Refresh</button>
+      </div>
+
       <div class="sub-tabs" id="goalsSubTabs">
         <button class="sub-tab active" data-sub="monthly" onclick="setSubTab('goals','monthly')">Monthly Goals</button>
         <button class="sub-tab" data-sub="mindmap" onclick="setSubTab('goals','mindmap')">Mind Map</button>
       </div>
 
-      <!-- Sub: Monthly Goals -->
       <div id="sub-goals-monthly">
         <div class="card">
           <div class="card-head">
             <div>
-              <div class="card-title" id="goalMonthTitle">Monthly Target Summary</div>
-              <div class="sec-sub" id="goalMonthSub">0 of 0 goals achieved</div>
+              <div class="card-title" id="goalMonthTitle">Monthly Goals</div>
+              <div class="sec-sub" id="goalMonthSub">0 of 0 achieved</div>
             </div>
-            <button class="btn btn-white btn-sm" onclick="openGoalModal()">+ New Goal</button>
+            <button class="btn btn-white btn-sm" onclick="openGoalModal()">+ Goal</button>
           </div>
           <div class="bar-track"><div class="bar-fill" id="goalsOverallBar"></div></div>
         </div>
         <div id="goalsList"></div>
       </div>
 
-      <!-- Sub: Interactive Mind Map -->
       <div id="sub-goals-mindmap" style="display:none;">
         <div class="card">
-          <div class="card-head">
-            <div>
-              <div class="card-title">Interactive Mind Map</div>
-              <div class="sec-sub">Drag nodes · Pan canvas · Connect ideas</div>
-            </div>
-          </div>
           <div class="mm-toolbar">
             <button class="btn btn-white btn-sm" onclick="mmAddNode()">+ Node</button>
             <button class="btn btn-sm" id="btnMmConnect" onclick="mmToggleConnect()">🔗 Connect</button>
@@ -654,24 +501,28 @@
               <div id="mmNodes"></div>
             </div>
           </div>
-          <div class="sec-sub" style="margin-top:8px;" id="mmHint">Tap a node to select. Drag to reposition. Layout auto-saves.</div>
+          <div class="sec-sub" style="margin-top:8px;" id="mmHint">Tap a node to select. Drag to move. Pan empty space.</div>
         </div>
       </div>
     </section>
 
-    <!-- ==================== SCREEN 4: REWARDS & ANALYTICS ==================== -->
+    <!-- ==================== SCREEN 4: REWARDS & REPORTS ==================== -->
     <section id="scr-rewards" class="screen">
+      <div class="tab-bar-head">
+        <h2>Rewards & Analytics</h2>
+        <button class="btn btn-sm" onclick="syncAll(false)">↻ Refresh</button>
+      </div>
+
       <div class="sub-tabs" id="rewardsSubTabs">
         <button class="sub-tab active" data-sub="gamify" onclick="setSubTab('rewards','gamify')">Rewards & Badges</button>
         <button class="sub-tab" data-sub="reports" onclick="setSubTab('rewards','reports')">Reports & Export</button>
       </div>
 
-      <!-- Sub: Rewards & Achievements -->
       <div id="sub-rewards-gamify">
         <div class="card card-hi">
           <div class="card-head">
-            <div class="card-title">Weekly 80% Reward Engine</div>
-            <span class="badge b-warn" id="rwdEligBadge">In Progress</span>
+            <div class="card-title">Weekly 80% Reward</div>
+            <span class="badge b-warn" id="rwdEligBadge">Target 80%</span>
           </div>
           <div class="ring-wrap">
             <div class="ring-box">
@@ -683,7 +534,7 @@
             </div>
             <div style="flex:1;">
               <div style="font-size:15px;font-weight:700;" id="rwdTitle">Weekly Mystery Reward</div>
-              <div class="sec-sub" style="margin-top:4px;" id="rwdStats">0 / 0 eligible tasks done (Goal: 80%)</div>
+              <div class="sec-sub" style="margin-top:4px;" id="rwdStats">0 / 0 eligible tasks done</div>
               <div class="sec-sub" style="margin-top:2px;" id="rwdWeekKey">Week: —</div>
             </div>
           </div>
@@ -691,219 +542,130 @@
 
         <div class="card">
           <div class="card-head">
-            <div class="card-title">Achievements Gallery</div>
+            <div class="card-title">Achievements</div>
             <span class="badge b-neu" id="achCounter">0 / 8</span>
           </div>
           <div class="ach-grid" id="achGrid"></div>
         </div>
       </div>
 
-      <!-- Sub: Reports & Export -->
       <div id="sub-rewards-reports" style="display:none;">
         <div class="card">
           <div class="card-head">
-            <div class="card-title">Real Performance Analytics</div>
+            <div class="card-title">Progress Reports</div>
             <div style="display:flex;gap:6px;">
               <button class="btn btn-sm" onclick="exportReport('csv')">⬇ CSV</button>
               <button class="btn btn-white btn-sm" onclick="exportReport('xls')">⬇ Excel</button>
             </div>
           </div>
           <div class="grid-2" style="margin-bottom:12px;">
-            <div class="stat-tile">
-              <div class="stat-lbl">Daily Completion</div>
-              <div class="stat-val" id="repDaily">0%</div>
-              <div class="stat-note" id="repDailySub">0/0 today</div>
-            </div>
-            <div class="stat-tile">
-              <div class="stat-lbl">Weekly Completion</div>
-              <div class="stat-val" id="repWeekly">0%</div>
-              <div class="stat-note" id="repWeeklySub">0/0 this week</div>
-            </div>
-            <div class="stat-tile">
-              <div class="stat-lbl">Monthly Goals</div>
-              <div class="stat-val" id="repGoals">0%</div>
-              <div class="stat-note" id="repGoalsSub">0/0 completed</div>
-            </div>
-            <div class="stat-tile">
-              <div class="stat-lbl">XP & Streak</div>
-              <div class="stat-val" id="repXp">0</div>
-              <div class="stat-note" id="repStreakSub">0 day streak</div>
-            </div>
+            <div class="stat-tile"><div class="stat-lbl">Today</div><div class="stat-val" id="repDaily">0%</div><div class="stat-note" id="repDailySub">0/0</div></div>
+            <div class="stat-tile"><div class="stat-lbl">This Week</div><div class="stat-val" id="repWeekly">0%</div><div class="stat-note" id="repWeeklySub">0/0</div></div>
+            <div class="stat-tile"><div class="stat-lbl">Monthly Goals</div><div class="stat-val" id="repGoals">0%</div><div class="stat-note" id="repGoalsSub">0/0</div></div>
+            <div class="stat-tile"><div class="stat-lbl">XP & Streak</div><div class="stat-val" id="repXp">0</div><div class="stat-note" id="repStreakSub">0d streak</div></div>
           </div>
-
-          <div class="sec-sub" style="margin-bottom:8px;font-weight:600;color:#fff;">7-Day Completed Quests Trend</div>
+          <div class="sec-sub" style="margin-bottom:8px;font-weight:600;color:#fff;">7-Day Completed Quests</div>
           <div id="repChart" style="width:100%;height:145px;"></div>
         </div>
       </div>
     </section>
 
-    <!-- ==================== SCREEN 5: PROFILE & SETTINGS ==================== -->
+    <!-- ==================== SCREEN 5: PROFILE ==================== -->
     <section id="scr-profile" class="screen">
-      <div class="card">
-        <div class="card-head">
-          <div class="card-title">Profile Details</div>
-          <span class="badge b-neu" id="profRole">Member</span>
-        </div>
-        <div class="field">
-          <label>Full Name</label>
-          <input class="inp" id="pName" type="text" />
-        </div>
-        <div class="grid-2">
-          <div class="field">
-            <label>Phone</label>
-            <input class="inp" id="pPhone" type="tel" />
-          </div>
-          <div class="field">
-            <label>Focus Tag</label>
-            <input class="inp" id="pTag" type="text" placeholder="Personal" />
-          </div>
-        </div>
-        <button class="btn btn-white btn-full" onclick="saveProfile()">Save Profile</button>
+      <div class="tab-bar-head">
+        <h2>My Profile</h2>
+        <button class="btn btn-sm" onclick="syncAll(false)">↻ Refresh</button>
       </div>
 
       <div class="card">
-        <div class="card-head"><div class="card-title">Notification & Sound Preferences</div></div>
+        <div class="card-head"><div class="card-title">Personal Details</div></div>
+        <div class="field"><label>Full Name</label><input class="inp" id="pName" type="text" /></div>
+        <div class="grid-2">
+          <div class="field"><label>Age</label><input class="inp" id="pAge" type="number" min="10" max="99" /></div>
+          <div class="field">
+            <label>Gender</label>
+            <select class="inp" id="pGender">
+              <option value="Male">Male</option>
+              <option value="Female">Female</option>
+              <option value="Other">Other</option>
+            </select>
+          </div>
+        </div>
+        <div class="field"><label>Phone</label><input class="inp" id="pPhone" type="tel" /></div>
+        <button class="btn btn-white btn-full" onclick="saveProfile()">Save Details</button>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><div class="card-title">Alert Preferences</div></div>
         <div style="display:flex;align-items:center;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--border);">
-          <div><div style="font-size:13.5px;font-weight:600;">Sound Effects</div><div class="sec-sub">Chime on task, reminder & reward</div></div>
+          <div><div style="font-size:13.5px;font-weight:600;">Sound Effects</div><div class="sec-sub">Chime on task, alarm & reward</div></div>
           <label class="switch"><input type="checkbox" id="prefSound" onchange="savePrefs()" /><span class="slider"></span></label>
         </div>
-        <div style="display:flex;align-items:center;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--border);">
-          <div><div style="font-size:13.5px;font-weight:600;">Haptic Vibration</div><div class="sec-sub">Vibrate on alerts & completions</div></div>
+        <div style="display:flex;align-items:center;justify-content:space-between;padding:8px 0;">
+          <div><div style="font-size:13.5px;font-weight:600;">Haptic Vibration</div><div class="sec-sub">Vibrate on alerts</div></div>
           <label class="switch"><input type="checkbox" id="prefVibe" onchange="savePrefs()" /><span class="slider"></span></label>
         </div>
-        <div style="display:flex;align-items:center;justify-content:space-between;padding:8px 0;">
-          <div><div style="font-size:13.5px;font-weight:600;">Desktop Command Center</div><div class="sec-sub">Open full dash.html panel</div></div>
-          <button class="btn btn-sm" onclick="openDesktopDash()">Open Dash</button>
-        </div>
       </div>
-
-      <div class="card" id="nativePermPanel">
-        <div class="card-head">
-          <div class="card-title">Android Permissions Hub</div>
-          <span class="badge b-neu" id="permSummaryBadge">Web Mode</span>
-        </div>
-        <div id="permStatusGrid" class="grid-2" style="margin-bottom:12px;"></div>
-        <button class="btn btn-amber btn-full" onclick="openNativeWizard()">Open Direct Setup Wizard</button>
-      </div>
-
-      <div class="card">
-        <div class="card-head"><div class="card-title">Security & PIN</div></div>
-        <div class="grid-2">
-          <div class="field"><label>Current PIN</label><input class="inp" id="pinOld" type="password" inputmode="numeric" maxlength="6" /></div>
-          <div class="field"><label>New PIN</label><input class="inp" id="pinNew" type="password" inputmode="numeric" maxlength="6" /></div>
-        </div>
-        <button class="btn btn-full" onclick="updatePin()">Update PIN</button>
-      </div>
-
-      <button class="btn btn-red btn-full" onclick="doLogout()">Sign Out</button>
     </section>
-
   </div>
 
-  <!-- BOTTOM NAVIGATION -->
-  <nav class="bottom-nav" id="bottomNav">
+  <!-- BOTTOM 3D ICON NAVIGATION -->
+  <nav class="bottom-nav">
     <button class="nav-item active" data-tab="home" onclick="goNav('home')">
-      <span class="nav-ico">🏠</span><span>Home</span>
+      <span class="nav-ico-3d">🏠</span><span>Home</span>
     </button>
     <button class="nav-item" data-tab="tasks" onclick="goNav('tasks')">
-      <span class="nav-ico">✓</span><span>Tasks</span>
+      <span class="nav-ico-3d">✓</span><span>Tasks</span>
     </button>
     <button class="nav-item" data-tab="goals" onclick="goNav('goals')">
-      <span class="nav-ico">🎯</span><span>Goals</span>
+      <span class="nav-ico-3d">🎯</span><span>Goals</span>
     </button>
     <button class="nav-item" data-tab="rewards" onclick="goNav('rewards')">
-      <span class="nav-ico">🏆</span><span>Rewards</span>
+      <span class="nav-ico-3d">🏆</span><span>Rewards</span>
     </button>
     <button class="nav-item" data-tab="profile" onclick="goNav('profile')">
-      <span class="nav-ico">⚙</span><span>Profile</span>
+      <span class="nav-ico-3d">👤</span><span>Profile</span>
     </button>
   </nav>
 </div>
 
-<!-- ==================== MODALS ==================== -->
-
-<!-- Task Modal -->
+<!-- MODALS -->
 <div class="modal-bg" id="taskModal" onclick="if(event.target===this)closeModal('taskModal')">
   <div class="modal-sheet">
-    <div class="modal-hdr">
-      <h3 id="taskModalTitle">New Task</h3>
-      <button class="btn btn-ghost btn-sm" onclick="closeModal('taskModal')">✕</button>
-    </div>
-    <input type="hidden" id="tEditId" />
-    <div class="field"><label>Title</label><input class="inp" id="tTitle" placeholder="What needs to be crushed?" /></div>
-    <div class="field"><label>Description</label><textarea class="inp" id="tDesc" placeholder="Details, notes or steps..."></textarea></div>
+    <div class="modal-hdr"><h3>New Task</h3><button class="btn btn-ghost btn-sm" onclick="closeModal('taskModal')">✕</button></div>
+    <div class="field"><label>Title</label><input class="inp" id="tTitle" placeholder="What needs to get done?" /></div>
+    <div class="field"><label>Notes</label><textarea class="inp" id="tDesc" placeholder="Optional steps..."></textarea></div>
     <div class="grid-2">
-      <div class="field">
-        <label>Category</label>
-        <select class="inp" id="tCat">
-          <option value="Focus">Focus</option>
-          <option value="Health">Health</option>
-          <option value="Growth">Growth</option>
-          <option value="Finance">Finance</option>
-          <option value="Personal">Personal</option>
-        </select>
-      </div>
-      <div class="field">
-        <label>Priority</label>
-        <select class="inp" id="tPrio">
-          <option value="Normal">Medium</option>
-          <option value="High">High / Urgent</option>
-          <option value="Low">Low</option>
-        </select>
-      </div>
+      <div class="field"><label>Category</label><select class="inp" id="tCat"><option>Focus</option><option>Health</option><option>Growth</option><option>Personal</option></select></div>
+      <div class="field"><label>Priority</label><select class="inp" id="tPrio"><option value="Normal">Medium</option><option value="High">High</option><option value="Low">Low</option></select></div>
     </div>
     <div class="grid-2">
       <div class="field"><label>Due Date</label><input class="inp" id="tDate" type="date" /></div>
       <div class="field"><label>Due Time</label><input class="inp" id="tTime" type="time" /></div>
     </div>
-    <div class="field" id="tAssignWrap" style="display:none;">
-      <label>Assign To (Optional)</label>
-      <select class="inp" id="tAssign"></select>
-    </div>
     <button class="btn btn-white btn-full" id="btnSaveTask" onclick="saveTask()">Save Task</button>
   </div>
 </div>
 
-<!-- Reminder Modal -->
 <div class="modal-bg" id="remModal" onclick="if(event.target===this)closeModal('remModal')">
   <div class="modal-sheet">
-    <div class="modal-hdr">
-      <h3>New Reminder</h3>
-      <button class="btn btn-ghost btn-sm" onclick="closeModal('remModal')">✕</button>
-    </div>
-    <div class="field"><label>Reminder Title</label><input class="inp" id="rmTitle" placeholder="e.g. Drink water / Study sprint" /></div>
+    <div class="modal-hdr"><h3>New Reminder</h3><button class="btn btn-ghost btn-sm" onclick="closeModal('remModal')">✕</button></div>
+    <div class="field"><label>Title</label><input class="inp" id="rmTitle" placeholder="e.g. Evening walk / Drink water" /></div>
     <div class="grid-2">
       <div class="field"><label>Time</label><input class="inp" id="rmTime" type="time" /></div>
-      <div class="field">
-        <label>Repeat</label>
-        <select class="inp" id="rmRepeat">
-          <option value="Once">One-Time</option>
-          <option value="Daily">Daily</option>
-        </select>
-      </div>
+      <div class="field"><label>Repeat</label><select class="inp" id="rmRepeat"><option value="Once">One-Time</option><option value="Daily">Daily</option></select></div>
     </div>
-    <button class="btn btn-white btn-full" id="btnSaveRem" onclick="saveReminder()">Schedule Reminder</button>
+    <button class="btn btn-white btn-full" onclick="saveReminder()">Schedule Reminder</button>
   </div>
 </div>
 
-<!-- Smart Alarm Modal -->
 <div class="modal-bg" id="alarmModal" onclick="if(event.target===this)closeModal('alarmModal')">
   <div class="modal-sheet">
-    <div class="modal-hdr">
-      <h3>New Smart Alarm</h3>
-      <button class="btn btn-ghost btn-sm" onclick="closeModal('alarmModal')">✕</button>
-    </div>
-    <div class="field"><label>Alarm Label</label><input class="inp" id="alLabel" placeholder="e.g. Morning Deep Work" /></div>
+    <div class="modal-hdr"><h3>New Smart Alarm</h3><button class="btn btn-ghost btn-sm" onclick="closeModal('alarmModal')">✕</button></div>
+    <div class="field"><label>Label</label><input class="inp" id="alLabel" placeholder="e.g. Morning Deep Work" /></div>
     <div class="grid-2">
       <div class="field"><label>Time</label><input class="inp" id="alTime" type="time" /></div>
-      <div class="field">
-        <label>Snooze (mins)</label>
-        <select class="inp" id="alSnooze">
-          <option value="5">5 mins</option>
-          <option value="10">10 mins</option>
-          <option value="15">15 mins</option>
-        </select>
-      </div>
+      <div class="field"><label>Snooze</label><select class="inp" id="alSnooze"><option value="5">5 min</option><option value="10">10 min</option><option value="15">15 min</option></select></div>
     </div>
     <div class="field">
       <label>Repeat Days</label>
@@ -921,16 +683,12 @@
   </div>
 </div>
 
-<!-- Goal Modal -->
 <div class="modal-bg" id="goalModal" onclick="if(event.target===this)closeModal('goalModal')">
   <div class="modal-sheet">
-    <div class="modal-hdr">
-      <h3 id="goalModalTitle">New Monthly Goal</h3>
-      <button class="btn btn-ghost btn-sm" onclick="closeModal('goalModal')">✕</button>
-    </div>
+    <div class="modal-hdr"><h3 id="goalModalTitle">New Monthly Goal</h3><button class="btn btn-ghost btn-sm" onclick="closeModal('goalModal')">✕</button></div>
     <input type="hidden" id="gEditId" />
-    <div class="field"><label>Goal Title</label><input class="inp" id="gTitle" placeholder="e.g. Complete 20 Workout Sessions" /></div>
-    <div class="field"><label>Description / Milestones</label><textarea class="inp" id="gDesc" placeholder="Key steps..."></textarea></div>
+    <div class="field"><label>Title</label><input class="inp" id="gTitle" placeholder="e.g. Read 12 Books" /></div>
+    <div class="field"><label>Milestones</label><textarea class="inp" id="gDesc" placeholder="Key steps..."></textarea></div>
     <div class="grid-3">
       <div class="field"><label>Target</label><input class="inp" id="gTarget" type="number" min="1" value="10" /></div>
       <div class="field"><label>Current</label><input class="inp" id="gCurrent" type="number" min="0" value="0" /></div>
@@ -940,7 +698,6 @@
   </div>
 </div>
 
-<!-- Notifications Center Modal -->
 <div class="modal-bg" id="notifModal" onclick="if(event.target===this)closeModal('notifModal')">
   <div class="modal-sheet">
     <div class="modal-hdr">
@@ -954,7 +711,6 @@
   </div>
 </div>
 
-<!-- In-App Alarm Ringing Overlay -->
 <div id="alarmRingOverlay">
   <div class="ring-card">
     <div style="font-size:42px;margin-bottom:8px;">⏰</div>
@@ -971,98 +727,76 @@
 <div id="toast"></div>
 
 <script>
-  const API_URL = "https://script.google.com/macros/s/AKfycbyfCrOjO8EgFCQhKYo-yfUklbQivnC20SZlSF9BzUcXuTM4JB7dsmn8j48PnKqjRUBk/exec";
+  const API_URL = "https://script.google.com/macros/s/AKfycbweY2PDM1mTV2BeQIEaLci7UIZ-TD60G6dnXtMRhqqm4dgC926S__ilrH4-h2Stfi6h/exec";
   const NATIVE = window.PulseNative || null;
 
   const K = {
-    SESSION: "pulse_session_v3",
-    UI: "pulse_ui_state_v3",
-    CACHE: "pulse_cache_v3_",
-    GOALS: "pulse_goals_v3_",
-    ALARMS: "pulse_alarms_v3_",
-    MM: "pulse_mindmap_v3_",
-    NOTIFS: "pulse_notifs_v3_",
-    PREFS: "pulse_prefs_v3_",
-    META: "pulse_meta_v3_",
-    QUEUE: "pulse_offline_q_v3"
+    DEVICE: "pulse_device_id_v4",
+    SESSION: "pulse_session_v4",
+    UI: "pulse_ui_state_v4",
+    CACHE: "pulse_cache_v4_",
+    GOALS: "pulse_goals_v4_",
+    ALARMS: "pulse_alarms_v4_",
+    MM: "pulse_mindmap_v4_",
+    NOTIFS: "pulse_notifs_v4_",
+    PREFS: "pulse_prefs_v4_",
+    META: "pulse_meta_v4_",
+    QUEUE: "pulse_offline_q_v4"
   };
 
   let SESSION = { token: "", user: null };
+  let OB_GENDER = "Male";
   let DASH = null;
   let TASKS = [];
-  let USERS = [];
-  let CAN_ASSIGN = false;
   let TASK_FILTER = "ALL";
   let UI_STATE = { tab: "home", sub: { tasks: "list", goals: "monthly", rewards: "gamify" }, scrollY: 0 };
   let PREFS = { sound: true, vibe: true };
   let POLL_TIMER = null;
-  let ALARM_CHECK_TIMER = null;
-  let ACTIVE_RING_ID = null;
-  let RING_AUDIO_TIMER = null;
-  let LOAD_TIMER = null;
-  let BUSY_LOCK = false;
+  let ALARM_TIMER = null;
+  let RING_AUDIO_T = null;
+  let LOAD_T = null;
+  let BUSY = false;
 
-  /* ================= HELPERS & STORAGE ================= */
-  function lsGet(key, fallback) {
-    try { const v = localStorage.getItem(key); return v ? JSON.parse(v) : fallback; }
-    catch (_) { return fallback; }
-  }
-  function lsSet(key, val) {
-    try { localStorage.setItem(key, JSON.stringify(val)); } catch (_) {}
-  }
+  function lsGet(key, fb) { try { const v = localStorage.getItem(key); return v ? JSON.parse(v) : fb; } catch (_) { return fb; } }
+  function lsSet(key, val) { try { localStorage.setItem(key, JSON.stringify(val)); } catch (_) {} }
   function uidKey() { return (SESSION.user && SESSION.user.userId) ? SESSION.user.userId.toLowerCase() : "guest"; }
-  function todayIso() {
-    const d = new Date();
-    return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+  function getOrCreateDeviceId() {
+    let id = lsGet(K.DEVICE, "");
+    if (!id) { id = "DEV_" + Date.now().toString(36).toUpperCase() + "_" + Math.random().toString(36).slice(2, 8).toUpperCase(); lsSet(K.DEVICE, id); }
+    return id;
   }
-  function nowHM() {
-    const d = new Date();
-    return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
-  }
-  function esc(s) {
-    return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-  }
+  function todayIso() { const d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); }
+  function nowHM() { const d = new Date(); return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"); }
+  function esc(s) { return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
 
   function startLoader() {
-    const bar = document.getElementById("topLoaderBar");
-    clearInterval(LOAD_TIMER);
-    bar.style.opacity = "1";
-    bar.style.width = "22%";
-    let w = 22;
-    LOAD_TIMER = setInterval(() => { w = Math.min(86, w + 8); bar.style.width = w + "%"; }, 220);
+    const b = document.getElementById("topLoaderBar");
+    clearInterval(LOAD_T); b.style.opacity = "1"; b.style.width = "24%";
+    let w = 24;
+    LOAD_T = setInterval(() => { w = Math.min(86, w + 8); b.style.width = w + "%"; }, 220);
   }
   function endLoader() {
-    const bar = document.getElementById("topLoaderBar");
-    clearInterval(LOAD_TIMER);
-    bar.style.width = "100%";
-    setTimeout(() => { bar.style.opacity = "0"; setTimeout(() => { bar.style.width = "0%"; }, 260); }, 220);
+    const b = document.getElementById("topLoaderBar");
+    clearInterval(LOAD_T); b.style.width = "100%";
+    setTimeout(() => { b.style.opacity = "0"; setTimeout(() => { b.style.width = "0%"; }, 260); }, 220);
   }
-
   function toast(msg) {
     const el = document.getElementById("toast");
-    el.textContent = msg;
-    el.classList.add("show");
-    clearTimeout(el._t);
-    el._t = setTimeout(() => el.classList.remove("show"), 3000);
+    el.textContent = msg; el.classList.add("show");
+    clearTimeout(el._t); el._t = setTimeout(() => el.classList.remove("show"), 3000);
   }
-
   function playChime(freq, dur) {
     if (!PREFS.sound) return;
     try {
       const Ctx = window.AudioContext || window.webkitAudioContext;
       if (!Ctx) return;
-      const ctx = new Ctx();
-      const o = ctx.createOscillator();
-      const g = ctx.createGain();
-      o.type = "sine";
-      o.frequency.value = freq || 660;
+      const ctx = new Ctx(), o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = "sine"; o.frequency.value = freq || 660;
       g.gain.setValueAtTime(0.14, ctx.currentTime);
       g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + (dur || 0.22));
-      o.connect(g); g.connect(ctx.destination);
-      o.start(); o.stop(ctx.currentTime + (dur || 0.22));
+      o.connect(g); g.connect(ctx.destination); o.start(); o.stop(ctx.currentTime + (dur || 0.22));
     } catch (_) {}
   }
-
   function vibrateNow() {
     if (!PREFS.vibe) return;
     try {
@@ -1070,33 +804,28 @@
       else if (navigator.vibrate) navigator.vibrate([120, 60, 120]);
     } catch (_) {}
   }
-
   function launchConfetti() {
-    const c = document.getElementById("fxCanvas");
-    const ctx = c.getContext("2d");
+    const c = document.getElementById("fxCanvas"), ctx = c.getContext("2d");
     c.width = window.innerWidth; c.height = window.innerHeight;
-    const cols = ["#ffffff", "#22c55e", "#f59e0b", "#d4d4df"];
-    const parts = Array.from({ length: 55 }, () => ({
-      x: c.width / 2, y: c.height * 0.35,
-      vx: (Math.random() - 0.5) * 11, vy: (Math.random() - 0.85) * 12,
-      sz: 4 + Math.random() * 5, col: cols[Math.floor(Math.random() * cols.length)], life: 60
+    const cols = ["#fff", "#22c55e", "#f59e0b", "#d4d4df"];
+    const parts = Array.from({ length: 50 }, () => ({
+      x: c.width / 2, y: c.height * 0.35, vx: (Math.random() - 0.5) * 11, vy: (Math.random() - 0.85) * 12,
+      sz: 4 + Math.random() * 5, col: cols[Math.floor(Math.random() * cols.length)], life: 55
     }));
-    function tick() {
+    (function tick() {
       ctx.clearRect(0, 0, c.width, c.height);
       let alive = false;
       parts.forEach(p => {
         if (p.life <= 0) return;
         alive = true; p.life--; p.x += p.vx; p.y += p.vy; p.vy += 0.32;
-        ctx.fillStyle = p.col; ctx.globalAlpha = Math.max(0, p.life / 60);
+        ctx.fillStyle = p.col; ctx.globalAlpha = Math.max(0, p.life / 55);
         ctx.fillRect(p.x, p.y, p.sz, p.sz);
       });
-      if (alive) requestAnimationFrame(tick);
-      else ctx.clearRect(0, 0, c.width, c.height);
-    }
-    tick();
+      if (alive) requestAnimationFrame(tick); else ctx.clearRect(0, 0, c.width, c.height);
+    })();
   }
 
-  /* ================= API LAYER + OFFLINE QUEUE ================= */
+  /* ================= API & OFFLINE QUEUE ================= */
   async function api(action, extra) {
     const body = Object.assign({ action: action, token: SESSION.token || "" }, extra || {});
     const res = await fetch(API_URL, {
@@ -1106,9 +835,27 @@
     });
     const data = await res.json();
     if (data && data.err === "AUTH") {
-      clearSession();
-      showAuth();
-      toast("Session expired — please sign in again");
+      // Auto re-onboard silently using saved basic profile so user never hits a login wall
+      if (SESSION.user && SESSION.user.name) {
+        const re = await fetch(API_URL, {
+          method: "POST",
+          headers: { "Content-Type": "text/plain;charset=utf-8" },
+          body: JSON.stringify({
+            action: "onboardDevice",
+            payload: {
+              name: SESSION.user.name,
+              age: SESSION.user.age || "",
+              gender: SESSION.user.gender || "Other",
+              phone: SESSION.user.phone || "",
+              deviceId: getOrCreateDeviceId()
+            }
+          })
+        }).then(r => r.json());
+        if (re && re.ok) {
+          saveSession(re.token, re.user);
+          return api(action, extra);
+        }
+      }
       throw new Error("AUTH");
     }
     return data;
@@ -1116,226 +863,121 @@
 
   function queueOffline(action, extra) {
     const q = lsGet(K.QUEUE, []);
-    q.push({ id: "Q_" + Date.now(), action: action, extra: extra });
+    q.push({ id: "Q_" + Date.now(), action, extra });
     lsSet(K.QUEUE, q);
-    toast("Offline — saved and queued for auto-sync");
+    toast("Offline — saved & queued");
   }
-
   async function flushOfflineQueue() {
     if (!navigator.onLine || !SESSION.token) return;
     const q = lsGet(K.QUEUE, []);
     if (!q.length) return;
-    const remaining = [];
+    const rem = [];
     for (const item of q) {
-      try {
-        const r = await api(item.action, item.extra);
-        if (!r || !r.ok) remaining.push(item);
-      } catch (_) {
-        remaining.push(item);
-      }
+      try { const r = await api(item.action, item.extra); if (!r || !r.ok) rem.push(item); }
+      catch (_) { rem.push(item); }
     }
-    lsSet(K.QUEUE, remaining);
+    lsSet(K.QUEUE, rem);
   }
 
-  /* ================= NOTIFICATION ENGINE (EVERY EVENT) ================= */
-  function pushAppNotification(title, body, type, silent) {
-    const list = lsGet(K.NOTIFS + uidKey(), []);
-    const item = {
-      id: "LN_" + Date.now() + "_" + Math.floor(Math.random() * 999),
-      title: title, body: body, type: type || "info",
-      read: false, at: new Date().toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })
-    };
-    list.unshift(item);
-    lsSet(K.NOTIFS + uidKey(), list.slice(0, 120));
-    renderNotifCenter();
-    if (!silent) {
-      playChime(740, 0.18);
-      vibrateNow();
-      toast(title + " — " + body);
-      if ("Notification" in window && Notification.permission === "granted") {
-        try { new Notification(title, { body: body }); } catch (_) {}
-      }
-    }
-  }
-
-  function renderNotifCenter() {
-    const list = lsGet(K.NOTIFS + uidKey(), []);
-    const unread = list.filter(x => !x.read).length;
-    const badge = document.getElementById("notifCount");
-    if (unread > 0) { badge.style.display = "grid"; badge.textContent = unread > 99 ? "99+" : unread; }
-    else { badge.style.display = "none"; }
-
-    const box = document.getElementById("notifCenterList");
-    if (!box) return;
-    if (!list.length) { box.innerHTML = '<div class="empty">No notifications yet.</div>'; return; }
-    box.innerHTML = list.map(n => `
-      <div class="item-card" style="${n.read ? 'opacity:0.65;' : 'border-color:rgba(255,255,255,0.22);'}">
-        <div class="item-top">
-          <div class="item-title">${esc(n.title)}</div>
-          <span class="badge ${n.read ? 'b-neu' : 'b-ok'}">${n.read ? 'Read' : 'New'}</span>
-        </div>
-        <div class="item-desc">${esc(n.body)}</div>
-        <div class="sec-sub" style="margin-top:6px;">${esc(n.at)}</div>
-      </div>
-    `).join("");
-  }
-
-  function markAllNotifsRead() {
-    const list = lsGet(K.NOTIFS + uidKey(), []).map(n => Object.assign({}, n, { read: true }));
-    lsSet(K.NOTIFS + uidKey(), list);
-    renderNotifCenter();
-    toast("All notifications marked read");
-  }
-
-  /* ================= AUTH & EXACT STATE RESUME ================= */
-  function setAuthMode(mode) {
-    document.getElementById("loginForm").style.display = mode === "login" ? "block" : "none";
-    document.getElementById("regForm").style.display = mode === "register" ? "block" : "none";
-    document.getElementById("authTabLogin").classList.toggle("active", mode === "login");
-    document.getElementById("authTabReg").classList.toggle("active", mode === "register");
+  /* ================= FIRST-TIME BASIC ONBOARDING ================= */
+  function pickGender(g, btn) {
+    OB_GENDER = g;
+    document.querySelectorAll("#obGenderGrid .g-pill").forEach(b => b.classList.remove("active"));
+    if (btn) btn.classList.add("active");
   }
 
   function saveSession(token, user) {
-    SESSION = { token: token, user: user };
+    SESSION = { token, user };
     lsSet(K.SESSION, SESSION);
     if (NATIVE && NATIVE.saveSessionFull) {
       try { NATIVE.saveSessionFull(API_URL, token, JSON.stringify(user || {})); } catch (_) {}
     }
   }
 
-  function clearSession() {
-    SESSION = { token: "", user: null };
-    localStorage.removeItem(K.SESSION);
-    if (NATIVE && NATIVE.saveSessionFull) {
-      try { NATIVE.saveSessionFull(API_URL, "", ""); } catch (_) {}
-    }
-  }
+  async function completeOnboarding() {
+    if (BUSY) return;
+    const name = document.getElementById("obName").value.trim();
+    const age = document.getElementById("obAge").value.trim();
+    const phone = document.getElementById("obPhone").value.trim();
+    if (name.length < 2) { toast("Please enter your full name"); return; }
+    if (!age) { toast("Please enter your age"); return; }
 
-  async function doLogin() {
-    if (BUSY_LOCK) return;
-    const u = document.getElementById("lUser").value.trim();
-    const p = document.getElementById("lPin").value.trim();
-    if (!u || !p) { toast("Enter User ID and PIN"); return; }
-    BUSY_LOCK = true;
-    document.getElementById("btnLogin").disabled = true;
+    BUSY = true;
+    document.getElementById("btnStartPulse").disabled = true;
     startLoader();
     try {
-      const r = await api("login", { userId: u, pin: p });
-      if (!r.ok) { toast(r.err || "Login failed"); return; }
+      const r = await api("onboardDevice", {
+        payload: { name, age, gender: OB_GENDER, phone, tag: "Personal", deviceId: getOrCreateDeviceId() }
+      });
+      if (!r || !r.ok) { toast((r && r.err) || "Could not start — retry"); return; }
       saveSession(r.token, r.user);
       enterApp();
-      pushAppNotification("Signed In", "Welcome back, " + (r.user.name || r.user.userId), "auth", true);
-    } catch (e) {
-      toast("Network error — try again");
+      pushAppNotification("Welcome, " + r.user.name, "Your personal Life OS is live and synced!", "welcome", false);
+    } catch (_) {
+      toast("Check internet connection and retry");
     } finally {
-      BUSY_LOCK = false;
-      document.getElementById("btnLogin").disabled = false;
+      BUSY = false;
+      document.getElementById("btnStartPulse").disabled = false;
       endLoader();
     }
   }
 
-  async function doRegister() {
-    if (BUSY_LOCK) return;
-    const payload = {
-      name: document.getElementById("rName").value.trim(),
-      userId: document.getElementById("rUser").value.trim(),
-      pin: document.getElementById("rPin").value.trim(),
-      phone: document.getElementById("rPhone").value.trim(),
-      tag: "Personal"
-    };
-    if (!payload.name || !payload.userId || !payload.pin) { toast("Fill name, ID and PIN"); return; }
-    BUSY_LOCK = true;
-    startLoader();
-    try {
-      const r = await api("registerUser", { payload: payload });
-      if (r.ok) {
-        toast("Account requested! Once approved, sign in.");
-        setAuthMode("login");
-        document.getElementById("lUser").value = payload.userId;
-      } else toast(r.err || "Could not register");
-    } catch (_) { toast("Network error"); }
-    finally { BUSY_LOCK = false; endLoader(); }
-  }
-
-  async function doLogout() {
-    startLoader();
-    try { await api("logout"); } catch (_) {}
-    clearSession();
-    clearInterval(POLL_TIMER);
-    endLoader();
-    showAuth();
-  }
-
-  function showAuth() {
-    document.getElementById("authView").style.display = "flex";
-    document.getElementById("appView").style.display = "none";
-  }
-
-  function enterApp() {
-    document.getElementById("authView").style.display = "none";
-    document.getElementById("appView").style.display = "block";
-
-    PREFS = lsGet(K.PREFS + uidKey(), { sound: true, vibe: true });
-    document.getElementById("prefSound").checked = PREFS.sound;
-    document.getElementById("prefVibe").checked = PREFS.vibe;
-
-    // 1. Restore cached data immediately (ZERO restart feel)
-    const cached = lsGet(K.CACHE + uidKey(), null);
-    if (cached) {
-      DASH = cached.dash || null;
-      TASKS = cached.tasks || [];
-      USERS = cached.users || [];
-      CAN_ASSIGN = Boolean(cached.canAssign);
-    }
-
-    // 2. Restore exact tab, sub-tab & scroll position where user left off
-    const savedUi = lsGet(K.UI, null);
-    if (savedUi && savedUi.tab) UI_STATE = Object.assign(UI_STATE, savedUi);
-    applyNavState(true);
-
-    renderEverything();
-    window.refreshPermBadges();
-
-    // 3. Silent background sync + command polling (every 15s)
-    syncAll(true);
-    clearInterval(POLL_TIMER);
-    POLL_TIMER = setInterval(pollServerCommands, 15000);
-    clearInterval(ALARM_CHECK_TIMER);
-    ALARM_CHECK_TIMER = setInterval(checkForegroundAlarms, 15000);
-
-    if ("Notification" in window && Notification.permission === "default") {
-      try { Notification.requestPermission(); } catch (_) {}
+  /* ================= NOTIFICATIONS (EVERY EVENT) ================= */
+  function pushAppNotification(title, body, type, silent) {
+    const list = lsGet(K.NOTIFS + uidKey(), []);
+    list.unshift({
+      id: "LN_" + Date.now() + "_" + Math.floor(Math.random() * 999),
+      title, body, type: type || "info", read: false,
+      at: new Date().toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })
+    });
+    lsSet(K.NOTIFS + uidKey(), list.slice(0, 120));
+    renderNotifCenter();
+    if (!silent) {
+      playChime(740, 0.18); vibrateNow(); toast(title + " — " + body);
+      if ("Notification" in window && Notification.permission === "granted") {
+        try { new Notification(title, { body }); } catch (_) {}
+      }
     }
   }
+  function renderNotifCenter() {
+    const list = lsGet(K.NOTIFS + uidKey(), []);
+    const unread = list.filter(x => !x.read).length;
+    const badge = document.getElementById("notifCount");
+    if (unread > 0) { badge.style.display = "grid"; badge.textContent = unread > 99 ? "99+" : unread; }
+    else badge.style.display = "none";
 
-  /* ================= NAVIGATION & PERSISTENCE ================= */
-  function saveUiState() {
-    UI_STATE.scrollY = window.scrollY || 0;
-    lsSet(K.UI, UI_STATE);
+    const box = document.getElementById("notifCenterList");
+    if (!box) return;
+    box.innerHTML = list.length ? list.map(n => `
+      <div class="item-card" style="${n.read ? 'opacity:0.65;' : 'border-color:rgba(255,255,255,0.22);'}">
+        <div class="item-top"><div class="item-title">${esc(n.title)}</div><span class="badge ${n.read ? 'b-neu' : 'b-ok'}">${n.read ? 'Read' : 'New'}</span></div>
+        <div class="item-desc">${esc(n.body)}</div>
+        <div class="sec-sub" style="margin-top:6px;">${esc(n.at)}</div>
+      </div>
+    `).join("") : '<div class="empty">No notifications yet.</div>';
   }
-  window.addEventListener("scroll", () => {
-    clearTimeout(window._scrT);
-    window._scrT = setTimeout(saveUiState, 180);
-  }, { passive: true });
+  function markAllNotifsRead() {
+    lsSet(K.NOTIFS + uidKey(), lsGet(K.NOTIFS + uidKey(), []).map(n => Object.assign({}, n, { read: true })));
+    renderNotifCenter(); toast("Marked all read");
+  }
+
+  /* ================= EXACT RESUME & NAVIGATION ================= */
+  function saveUiState() { UI_STATE.scrollY = window.scrollY || 0; lsSet(K.UI, UI_STATE); }
+  window.addEventListener("scroll", () => { clearTimeout(window._scrT); window._scrT = setTimeout(saveUiState, 180); }, { passive: true });
   document.addEventListener("visibilitychange", () => { if (document.hidden) saveUiState(); });
 
-  function goNav(tab, subTab) {
+  function goNav(tab, sub) {
     UI_STATE.tab = tab;
-    if (subTab && UI_STATE.sub) UI_STATE.sub[tab] = subTab;
-    UI_STATE.scrollY = 0;
-    lsSet(K.UI, UI_STATE);
-    applyNavState(false);
-    window.scrollTo({ top: 0, behavior: "instant" });
+    if (sub && UI_STATE.sub) UI_STATE.sub[tab] = sub;
+    UI_STATE.scrollY = 0; lsSet(K.UI, UI_STATE);
+    applyNavState(false); window.scrollTo({ top: 0, behavior: "instant" });
   }
-
   function setSubTab(parent, sub) {
-    UI_STATE.sub[parent] = sub;
-    lsSet(K.UI, UI_STATE);
+    UI_STATE.sub[parent] = sub; lsSet(K.UI, UI_STATE);
     applySubTabs(parent);
     if (parent === "goals" && sub === "mindmap") renderMindMap();
     if (parent === "rewards" && sub === "reports") renderReports();
   }
-
   function applySubTabs(parent) {
     const active = (UI_STATE.sub && UI_STATE.sub[parent]) || "";
     const wrap = document.getElementById(parent + "SubTabs");
@@ -1347,60 +989,61 @@
       if (pane) pane.style.display = (s === active) ? "block" : "none";
     });
   }
-
   function applyNavState(restoreScroll) {
     document.querySelectorAll(".screen").forEach(s => s.classList.remove("active"));
     const scr = document.getElementById("scr-" + UI_STATE.tab);
     if (scr) scr.classList.add("active");
-    document.querySelectorAll(".nav-item").forEach(n => {
-      n.classList.toggle("active", n.getAttribute("data-tab") === UI_STATE.tab);
-    });
+    document.querySelectorAll(".nav-item").forEach(n => n.classList.toggle("active", n.getAttribute("data-tab") === UI_STATE.tab));
     ["tasks", "goals", "rewards"].forEach(applySubTabs);
     if (UI_STATE.tab === "goals" && UI_STATE.sub.goals === "mindmap") renderMindMap();
-    if (restoreScroll && UI_STATE.scrollY > 0) {
-      setTimeout(() => window.scrollTo(0, UI_STATE.scrollY), 40);
-    }
+    if (restoreScroll && UI_STATE.scrollY > 0) setTimeout(() => window.scrollTo(0, UI_STATE.scrollY), 40);
   }
 
-  /* ================= SYNC ENGINE (2-WAY WITH CODE.GS & DASH.HTML) ================= */
+  /* ================= ENTER APP & LIVE SYNC ================= */
+  function enterApp() {
+    document.getElementById("onboardView").style.display = "none";
+    document.getElementById("appView").style.display = "block";
+
+    PREFS = lsGet(K.PREFS + uidKey(), { sound: true, vibe: true });
+    document.getElementById("prefSound").checked = PREFS.sound;
+    document.getElementById("prefVibe").checked = PREFS.vibe;
+
+    const cached = lsGet(K.CACHE + uidKey(), null);
+    if (cached) { DASH = cached.dash || null; TASKS = cached.tasks || []; }
+
+    const savedUi = lsGet(K.UI, null);
+    if (savedUi && savedUi.tab) UI_STATE = Object.assign(UI_STATE, savedUi);
+    applyNavState(true);
+    renderEverything();
+
+    syncAll(true);
+    clearInterval(POLL_TIMER); POLL_TIMER = setInterval(pollServerCommands, 15000);
+    clearInterval(ALARM_TIMER); ALARM_TIMER = setInterval(checkForegroundAlarms, 15000);
+    if ("Notification" in window && Notification.permission === "default") { try { Notification.requestPermission(); } catch (_) {} }
+  }
+
   async function syncAll(silent) {
     if (!SESSION.token) return;
     const dot = document.getElementById("syncDot");
-    if (!navigator.onLine) {
-      dot.className = "dot-live dot-off";
-      if (!silent) toast("Offline mode — showing saved data");
-      return;
-    }
+    if (!navigator.onLine) { dot.className = "dot-live dot-off"; if (!silent) toast("Offline — cached view"); return; }
     dot.className = "dot-live";
     startLoader();
     try {
       await flushOfflineQueue();
-      const [dRes, tRes, uRes] = await Promise.all([
-        api("dashboard"),
-        api("listTasks", { filter: {} }),
-        api("listUsers")
-      ]);
+      const [dRes, tRes] = await Promise.all([api("dashboard"), api("listTasks", { filter: {} })]);
       if (dRes && dRes.ok) {
         checkLevelUpgrade(dRes.xp || 0);
         DASH = dRes;
         syncServerRemindersToNative(dRes.reminders || []);
       }
       if (tRes && tRes.ok) TASKS = tRes.tasks || [];
-      if (uRes && uRes.ok) {
-        USERS = uRes.users || [];
-        CAN_ASSIGN = Boolean(uRes.canAssign);
-      }
-      lsSet(K.CACHE + uidKey(), { dash: DASH, tasks: TASKS, users: USERS, canAssign: CAN_ASSIGN, at: Date.now() });
+      lsSet(K.CACHE + uidKey(), { dash: DASH, tasks: TASKS, at: Date.now() });
       renderEverything();
       if (!silent) toast("Synced live");
-    } catch (e) {
-      if (e.message !== "AUTH") {
-        dot.className = "dot-live dot-off";
-        if (!silent) toast("Sync delayed — offline cache active");
-      }
-    } finally {
-      endLoader();
-    }
+    } catch (_) {
+      dot.className = "dot-live dot-off";
+      if (!silent) toast("Offline cache active");
+    } finally { endLoader(); }
   }
 
   async function pollServerCommands() {
@@ -1415,10 +1058,10 @@
         }
         syncAll(true);
       }
+      // ONLY open native permission wizard when Admin explicitly pushes it from Dash.html
       if (r.permPromptId) {
         api("ackPermPrompt", { promptId: r.permPromptId }).catch(() => {});
-        pushAppNotification("Permissions Check", "Please verify device permissions for uninterrupted alerts.", "perm", false);
-        openNativeWizard();
+        if (NATIVE && NATIVE.openPermissionWizard) NATIVE.openPermissionWizard();
       }
     } catch (_) {}
   }
@@ -1431,144 +1074,70 @@
       const sig = r.id + "|" + r.time + "|" + r.repeat + "|" + r.title;
       if (armed[r.id] !== sig && r.time && r.time.includes(":")) {
         try { NATIVE.scheduleNativeAlarm(r.id, r.title, r.time, r.repeat || "Once"); } catch (_) {}
-        armed[r.id] = sig;
-        changed = true;
+        armed[r.id] = sig; changed = true;
       }
     });
     if (changed) lsSet("pulse_armed_rems_" + uidKey(), armed);
   }
 
-  /* ================= GAMIFICATION: LEVEL, DAILY XP LOCK & ACHIEVEMENTS ================= */
+  /* ================= GAMIFICATION (NO REPEATED XP BUG) ================= */
   function calcLevelInfo(xp) {
-    const cleanXp = Math.max(0, Number(xp) || 0);
-    const lvl = Math.floor(Math.sqrt(cleanXp / 50)) + 1;
+    const c = Math.max(0, Number(xp) || 0);
+    const lvl = Math.floor(Math.sqrt(c / 50)) + 1;
     const curBase = 50 * Math.pow(lvl - 1, 2);
     const nextBase = 50 * Math.pow(lvl, 2);
-    const pct = Math.min(100, Math.round(((cleanXp - curBase) / Math.max(1, nextBase - curBase)) * 100));
-    return { lvl, xp: cleanXp, curBase, nextBase, pct };
+    const pct = Math.min(100, Math.round(((c - curBase) / Math.max(1, nextBase - curBase)) * 100));
+    return { lvl, xp: c, nextBase, pct };
   }
-
   function checkLevelUpgrade(newXp) {
-    const metaKey = K.META + uidKey();
-    const meta = lsGet(metaKey, null);
+    const meta = lsGet(K.META + uidKey(), null);
     const info = calcLevelInfo(newXp);
-    if (!meta) {
-      // First load — baseline only, never trigger false level-up on reopen
-      lsSet(metaKey, { lastLvl: info.lvl, unlockedAch: [] });
-      return;
-    }
+    if (!meta) { lsSet(K.META + uidKey(), { lastLvl: info.lvl, unlockedAch: [] }); return; }
     if (info.lvl > (meta.lastLvl || 1)) {
-      meta.lastLvl = info.lvl;
-      lsSet(metaKey, meta);
+      meta.lastLvl = info.lvl; lsSet(K.META + uidKey(), meta);
       launchConfetti();
-      pushAppNotification("Level Up! Level " + info.lvl, "You reached Level " + info.lvl + " (" + newXp + " XP)!", "reward", false);
+      pushAppNotification("Level Up! Lv " + info.lvl, "Reached " + newXp + " XP!", "reward", false);
     }
   }
-
-  function isDailyBonusClaimedToday() {
+  function isDailyClaimed() {
     const dStr = (DASH && DASH.date) || todayIso();
     if (DASH && DASH.dailyClaimed === true) return true;
     if (lsGet("pulse_daily_xp_" + uidKey() + "_" + dStr, false) === true) return true;
-    if (NATIVE && NATIVE.isDailyBonusClaimed) {
-      try { if (NATIVE.isDailyBonusClaimed(uidKey(), dStr)) return true; } catch (_) {}
-    }
+    if (NATIVE && NATIVE.isDailyBonusClaimed) { try { if (NATIVE.isDailyBonusClaimed(uidKey(), dStr)) return true; } catch (_) {} }
     return false;
   }
-
   async function claimDailyBonus() {
-    if (BUSY_LOCK || isDailyBonusClaimedToday()) return;
-    BUSY_LOCK = true;
-    const btn = document.getElementById("btnClaimDaily");
-    btn.disabled = true;
-    startLoader();
+    if (BUSY || isDailyClaimed()) return;
+    BUSY = true; document.getElementById("btnClaimDaily").disabled = true; startLoader();
     try {
       const r = await api("claimXp", { amount: 25, reason: "Daily login" });
       if (r && r.ok) {
         const dStr = (DASH && DASH.date) || todayIso();
         lsSet("pulse_daily_xp_" + uidKey() + "_" + dStr, true);
-        if (NATIVE && NATIVE.markDailyBonusClaimed) {
-          try { NATIVE.markDailyBonusClaimed(uidKey(), dStr); } catch (_) {}
-        }
-        if (DASH) {
-          DASH.xp = r.xp; DASH.league = r.league; DASH.streak = r.streak; DASH.dailyClaimed = true;
-        }
-        checkLevelUpgrade(r.xp);
-        renderHome();
-        if (!r.alreadyClaimed) {
-          launchConfetti();
-          pushAppNotification("+25 Daily XP Claimed", "Streak alive! Total XP: " + r.xp, "reward", false);
-        } else {
-          toast("Today's daily bonus was already claimed");
-        }
+        if (NATIVE && NATIVE.markDailyBonusClaimed) { try { NATIVE.markDailyBonusClaimed(uidKey(), dStr); } catch (_) {} }
+        if (DASH) { DASH.xp = r.xp; DASH.league = r.league; DASH.streak = r.streak; DASH.dailyClaimed = true; }
+        checkLevelUpgrade(r.xp); renderHome();
+        if (!r.alreadyClaimed) { launchConfetti(); pushAppNotification("+25 Daily XP", "Total XP: " + r.xp, "reward", false); }
       }
-    } catch (_) { toast("Connect to internet to claim daily XP"); }
-    finally { BUSY_LOCK = false; btn.disabled = false; endLoader(); }
-  }
-
-  function computeAchievements() {
-    const doneTasks = TASKS.filter(t => t.status === "Completed").length;
-    const streak = (DASH && DASH.streak) || 0;
-    const goals = lsGet(K.GOALS + uidKey(), []);
-    const doneGoals = goals.filter(g => g.current >= g.target).length;
-    const wk = (DASH && DASH.weekly) || { pct: 0, total: 0, eligible: false };
-
-    const defs = [
-      { id: "first", ico: "⚡", name: "First Quest", desc: "Complete your first task", ok: doneTasks >= 1 },
-      { id: "five", ico: "🔥", name: "Momentum Builder", desc: "Complete 5 tasks", ok: doneTasks >= 5 },
-      { id: "ten", ico: "💎", name: "Execution Master", desc: "Complete 10 tasks", ok: doneTasks >= 10 },
-      { id: "str7", ico: "🗓️", name: "7-Day Streak", desc: "7 consecutive active days", ok: streak >= 7 },
-      { id: "str30", ico: "👑", name: "30-Day Legend", desc: "30 consecutive active days", ok: streak >= 30 },
-      { id: "goal1", ico: "🎯", name: "Goal Crusher", desc: "Complete a monthly goal", ok: doneGoals >= 1 },
-      { id: "wk80", ico: "🏆", name: "Weekly Champion", desc: "Hit 80% weekly reward target", ok: Boolean(wk.eligible) },
-      { id: "wk100", ico: "🌟", name: "Perfect Week", desc: "100% weekly completion", ok: wk.total > 0 && wk.pct === 100 }
-    ];
-
-    const metaKey = K.META + uidKey();
-    const meta = lsGet(metaKey, { lastLvl: 1, unlockedAch: [] });
-    const prevSet = new Set(meta.unlockedAch || []);
-    let newlyUnlocked = false;
-    defs.forEach(a => {
-      if (a.ok && !prevSet.has(a.id)) {
-        prevSet.add(a.id);
-        newlyUnlocked = true;
-        pushAppNotification("Achievement Unlocked: " + a.name, a.desc, "reward", false);
-      }
-    });
-    if (newlyUnlocked) {
-      meta.unlockedAch = Array.from(prevSet);
-      lsSet(metaKey, meta);
-    }
-    return defs;
+    } catch (_) { toast("Connect to internet to claim"); }
+    finally { BUSY = false; document.getElementById("btnClaimDaily").disabled = false; endLoader(); }
   }
 
   /* ================= RENDERERS ================= */
   function renderEverything() {
-    renderHeader();
-    renderHome();
-    renderTasks();
-    renderReminders();
-    renderAlarms();
-    renderGoals();
-    renderRewards();
-    renderReports();
-    renderProfile();
-    renderNotifCenter();
-  }
-
-  function renderHeader() {
     const u = SESSION.user || {};
-    const name = (DASH && DASH.greetName) || u.name || u.userId || "Player";
+    const name = (DASH && DASH.greetName) || u.name || "Player";
     document.getElementById("hdrAvatar").textContent = name.charAt(0).toUpperCase();
     document.getElementById("hdrName").textContent = name;
     const info = calcLevelInfo((DASH && DASH.xp) || 0);
     document.getElementById("hdrRank").textContent = "Lv " + info.lvl + " · " + ((DASH && DASH.league) || "Bronze");
+
+    renderHome(); renderTasks(); renderReminders(); renderAlarms(); renderGoals(); renderRewards(); renderReports(); renderProfile(); renderNotifCenter();
   }
 
   function renderHome() {
-    const u = SESSION.user || {};
-    const d = DASH || { greetName: u.name || "There", date: todayIso(), streak: 0, xp: 0, league: "Bronze", today: { total: 0, completed: 0, pending: 0, overdue: 0, pct: 0 }, reminders: [] };
+    const d = DASH || { greetName: (SESSION.user && SESSION.user.name) || "There", date: todayIso(), streak: 0, xp: 0, league: "Bronze", today: { total: 0, completed: 0, pending: 0, overdue: 0, pct: 0 }, reminders: [] };
     const info = calcLevelInfo(d.xp);
-
     document.getElementById("homeDate").textContent = new Date().toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "short" });
     document.getElementById("homeGreet").textContent = "Ready, " + d.greetName;
     document.getElementById("homeLeague").textContent = d.league + " League";
@@ -1578,8 +1147,7 @@
     document.getElementById("hNextLvlLbl").textContent = "Level " + (info.lvl + 1) + " target";
     document.getElementById("hNextLvlVal").textContent = info.xp + " / " + info.nextBase + " XP";
     document.getElementById("hXpBar").style.width = info.pct + "%";
-
-    document.getElementById("dailyClaimRow").style.display = isDailyBonusClaimedToday() ? "none" : "flex";
+    document.getElementById("dailyClaimRow").style.display = isDailyClaimed() ? "none" : "flex";
 
     document.getElementById("hDone").textContent = d.today.completed;
     document.getElementById("hPending").textContent = d.today.pending;
@@ -1589,342 +1157,190 @@
 
     const rems = (d.reminders || []).slice(0, 3);
     const alarms = lsGet(K.ALARMS + uidKey(), []).filter(a => a.enabled).slice(0, 3);
-    const upBox = document.getElementById("homeUpcomingList");
     const combined = [
       ...alarms.map(a => ({ time: a.time, title: a.label, tag: "Alarm · " + (a.days.length ? a.days.join(",") : "Once") })),
       ...rems.map(r => ({ time: r.time, title: r.title, tag: "Reminder · " + r.repeat }))
     ].sort((a, b) => String(a.time).localeCompare(String(b.time)));
-
-    upBox.innerHTML = combined.length ? combined.map(x => `
+    document.getElementById("homeUpcomingList").innerHTML = combined.length ? combined.map(x => `
       <div style="display:flex;align-items:center;justify-content:space-between;padding:9px 0;border-bottom:1px solid var(--border);">
-        <div>
-          <div style="font-size:13.5px;font-weight:600;">${esc(x.title)}</div>
-          <div class="sec-sub">${esc(x.tag)}</div>
-        </div>
+        <div><div style="font-size:13.5px;font-weight:600;">${esc(x.title)}</div><div class="sec-sub">${esc(x.tag)}</div></div>
         <span class="badge b-neu">${esc(x.time)}</span>
       </div>
-    `).join("") : '<div class="empty" style="padding:14px;">No active reminders or alarms. Tap + Alarm or + Reminder above.</div>';
+    `).join("") : '<div class="empty" style="padding:12px;">No active reminders or alarms.</div>';
   }
 
-  /* ================= TASKS ================= */
-  function setTaskFilter(f, btn) {
-    TASK_FILTER = f;
-    document.querySelectorAll("#taskFilterChips .chip").forEach(c => c.classList.remove("active"));
-    if (btn) btn.classList.add("active");
-    renderTasks();
-  }
-
+  /* TASKS */
+  function setTaskFilter(f, btn) { TASK_FILTER = f; document.querySelectorAll("#taskFilterChips .chip").forEach(c => c.classList.remove("active")); if (btn) btn.classList.add("active"); renderTasks(); }
   function renderTasks() {
     const q = (document.getElementById("taskSearch").value || "").toLowerCase().trim();
-    const list = TASKS.filter(t => {
-      if (TASK_FILTER !== "ALL" && t.status !== TASK_FILTER) return false;
-      if (q && !(t.title + " " + t.description).toLowerCase().includes(q)) return false;
-      return true;
-    });
+    const list = TASKS.filter(t => (TASK_FILTER === "ALL" || t.status === TASK_FILTER) && (!q || (t.title + " " + t.description).toLowerCase().includes(q)));
     const box = document.getElementById("tasksList");
-    if (!list.length) { box.innerHTML = '<div class="empty">No tasks in this view. Tap + New to create one.</div>'; return; }
-
-    box.innerHTML = list.map(t => {
+    box.innerHTML = list.length ? list.map(t => {
       const done = t.status === "Completed";
-      const stCls = done ? "b-ok" : (t.status === "Overdue" || t.status === "Rejected" ? "b-err" : "b-warn");
-      const prCls = t.priority === "High" ? "b-err" : (t.priority === "Low" ? "b-neu" : "b-warn");
-      return `
-        <div class="item-card ${done ? 'done' : ''}">
-          <div class="item-top">
-            <div class="item-title">${esc(t.title)}</div>
-            <span class="badge ${stCls}">${esc(t.status)}</span>
-          </div>
-          ${t.description ? `<div class="item-desc">${esc(t.description)}</div>` : ""}
-          <div class="item-meta">
-            <span class="badge ${prCls}">${esc(t.priority)}</span>
-            ${t.dueDate ? `<span class="badge b-neu">📅 ${esc(t.dueDate)} ${esc(t.dueTime || "")}</span>` : ""}
-            <span class="badge b-neu">${esc(t.source || "Personal")}</span>
-          </div>
-          ${!done ? `
-            <div class="item-acts">
-              <button class="btn btn-green btn-sm" onclick="changeTaskStatus('${esc(t.taskId)}','Completed',${t.requireProof})">✓ Complete</button>
-              ${t.status !== "In Progress" ? `<button class="btn btn-sm" onclick="changeTaskStatus('${esc(t.taskId)}','In Progress',false)">▶ Start</button>` : ""}
-              <button class="btn btn-ghost btn-sm" onclick="changeTaskStatus('${esc(t.taskId)}','Cancelled',false)">Cancel</button>
-            </div>
-          ` : ""}
+      const stCls = done ? "b-ok" : (t.status === "Overdue" ? "b-err" : "b-warn");
+      return `<div class="item-card ${done ? 'done' : ''}">
+        <div class="item-top"><div class="item-title">${esc(t.title)}</div><span class="badge ${stCls}">${esc(t.status)}</span></div>
+        ${t.description ? `<div class="item-desc">${esc(t.description)}</div>` : ""}
+        <div class="item-meta">
+          <span class="badge b-neu">${esc(t.priority)}</span>
+          ${t.dueDate ? `<span class="badge b-neu">📅 ${esc(t.dueDate)} ${esc(t.dueTime || "")}</span>` : ""}
         </div>
-      `;
-    }).join("");
+        ${!done ? `<div class="item-acts">
+          <button class="btn btn-green btn-sm" onclick="changeTaskStatus('${esc(t.taskId)}','Completed')">✓ Complete</button>
+          ${t.status !== "In Progress" ? `<button class="btn btn-sm" onclick="changeTaskStatus('${esc(t.taskId)}','In Progress')">▶ Start</button>` : ""}
+          <button class="btn btn-ghost btn-sm" onclick="changeTaskStatus('${esc(t.taskId)}','Cancelled')">Cancel</button>
+        </div>` : ""}
+      </div>`;
+    }).join("") : '<div class="empty">No tasks found. Tap + New to add one.</div>';
   }
-
   function openTaskModal() {
-    document.getElementById("tEditId").value = "";
-    document.getElementById("tTitle").value = "";
-    document.getElementById("tDesc").value = "";
-    document.getElementById("tDate").value = todayIso();
-    document.getElementById("tTime").value = "";
-    const aw = document.getElementById("tAssignWrap");
-    if (CAN_ASSIGN && USERS.length) {
-      aw.style.display = "block";
-      document.getElementById("tAssign").innerHTML = '<option value="">Personal (Me)</option>' +
-        USERS.map(u => `<option value="${esc(u.userId)}">${esc(u.name)} (@${esc(u.userId)})</option>`).join("");
-    } else aw.style.display = "none";
+    document.getElementById("tTitle").value = ""; document.getElementById("tDesc").value = "";
+    document.getElementById("tDate").value = todayIso(); document.getElementById("tTime").value = "";
     openModal("taskModal");
   }
-
   async function saveTask() {
-    if (BUSY_LOCK) return;
+    if (BUSY) return;
     const title = document.getElementById("tTitle").value.trim();
-    if (!title) { toast("Enter a task title"); return; }
-    const cat = document.getElementById("tCat").value;
-    const descRaw = document.getElementById("tDesc").value.trim();
-    const assignee = CAN_ASSIGN ? document.getElementById("tAssign").value : "";
+    if (!title) { toast("Enter task title"); return; }
     const payload = {
-      title: title,
-      description: descRaw ? ("[" + cat + "] " + descRaw) : ("[" + cat + "]"),
+      title,
+      description: "[" + document.getElementById("tCat").value + "] " + document.getElementById("tDesc").value.trim(),
       priority: document.getElementById("tPrio").value,
       dueDate: document.getElementById("tDate").value || todayIso(),
-      dueTime: document.getElementById("tTime").value || "",
-      assignees: assignee ? [assignee] : []
+      dueTime: document.getElementById("tTime").value || ""
     };
-    BUSY_LOCK = true;
-    document.getElementById("btnSaveTask").disabled = true;
-    startLoader();
+    BUSY = true; document.getElementById("btnSaveTask").disabled = true; startLoader();
     try {
-      if (!navigator.onLine) {
-        queueOffline("createTask", { payload });
-        closeModal("taskModal");
-        return;
-      }
+      if (!navigator.onLine) { queueOffline("createTask", { payload }); closeModal("taskModal"); return; }
       const r = await api("createTask", { payload });
-      if (r && r.ok) {
-        closeModal("taskModal");
-        pushAppNotification("Task Created", title + (assignee ? " assigned to @" + assignee : ""), "task", false);
-        await syncAll(true);
-      } else toast((r && r.err) || "Failed to create task");
-    } catch (_) { toast("Error saving task"); }
-    finally { BUSY_LOCK = false; document.getElementById("btnSaveTask").disabled = false; endLoader(); }
+      if (r && r.ok) { closeModal("taskModal"); pushAppNotification("Task Created", title, "task", false); await syncAll(true); }
+      else toast((r && r.err) || "Failed");
+    } catch (_) { toast("Network error"); }
+    finally { BUSY = false; document.getElementById("btnSaveTask").disabled = false; endLoader(); }
   }
-
-  async function changeTaskStatus(taskId, status, reqProof) {
-    if (BUSY_LOCK) return;
-    let proofNote = "";
-    if (status === "Completed" && reqProof) {
-      proofNote = prompt("Add completion note:") || "";
-      if (!proofNote.trim()) { toast("Note is required for this task"); return; }
-    }
-    BUSY_LOCK = true;
-    startLoader();
+  async function changeTaskStatus(taskId, status) {
+    if (BUSY) return;
+    BUSY = true; startLoader();
     try {
-      const payload = { taskId, status, proofNote };
-      if (!navigator.onLine) {
-        queueOffline("updateTaskStatus", { payload });
-        return;
-      }
+      const payload = { taskId, status };
+      if (!navigator.onLine) { queueOffline("updateTaskStatus", { payload }); return; }
       const r = await api("updateTaskStatus", { payload });
       if (r && r.ok) {
-        if (status === "Completed") {
-          launchConfetti();
-          pushAppNotification("Quest Completed! +15 XP", "Great work — progress & weekly reward updated.", "task", false);
-        } else {
-          pushAppNotification("Task Updated", "Status changed to " + status, "task", false);
-        }
+        if (status === "Completed") { launchConfetti(); pushAppNotification("Quest Done! +15 XP", "Progress & streak updated!", "task", false); }
+        else pushAppNotification("Task Updated", "Status: " + status, "task", false);
         await syncAll(true);
-      } else toast((r && r.err) || "Could not update status");
+      }
     } catch (_) { toast("Network error"); }
-    finally { BUSY_LOCK = false; endLoader(); }
+    finally { BUSY = false; endLoader(); }
   }
 
-  /* ================= REMINDERS ================= */
-  function openReminderModal() {
-    document.getElementById("rmTitle").value = "";
-    document.getElementById("rmTime").value = nowHM();
-    openModal("remModal");
-  }
-
+  /* REMINDERS & ALARMS */
+  function openReminderModal() { document.getElementById("rmTitle").value = ""; document.getElementById("rmTime").value = nowHM(); openModal("remModal"); }
   function renderReminders() {
     const list = (DASH && DASH.reminders) || [];
-    const box = document.getElementById("remindersList");
-    if (!list.length) { box.innerHTML = '<div class="empty">No reminders scheduled yet.</div>'; return; }
-    box.innerHTML = list.map(r => `
-      <div class="item-card">
-        <div class="item-top">
-          <div>
-            <div class="item-title">${esc(r.title)}</div>
-            <div class="item-meta">
-              <span class="badge b-warn">🕒 ${esc(r.time)}</span>
-              <span class="badge b-neu">${esc(r.repeat)}</span>
-            </div>
-          </div>
-          <button class="btn btn-red btn-sm" onclick="removeReminder('${esc(r.id)}')">Delete</button>
-        </div>
-      </div>
-    `).join("");
+    document.getElementById("remindersList").innerHTML = list.length ? list.map(r => `
+      <div class="item-card"><div class="item-top">
+        <div><div class="item-title">${esc(r.title)}</div><div class="item-meta"><span class="badge b-warn">🕒 ${esc(r.time)}</span><span class="badge b-neu">${esc(r.repeat)}</span></div></div>
+        <button class="btn btn-red btn-sm" onclick="removeReminder('${esc(r.id)}')">Delete</button>
+      </div></div>
+    `).join("") : '<div class="empty">No reminders yet.</div>';
   }
-
   async function saveReminder() {
-    if (BUSY_LOCK) return;
-    const title = document.getElementById("rmTitle").value.trim();
-    const time = document.getElementById("rmTime").value;
-    const repeat = document.getElementById("rmRepeat").value;
+    const title = document.getElementById("rmTitle").value.trim(), time = document.getElementById("rmTime").value, repeat = document.getElementById("rmRepeat").value;
     if (!title || !time) { toast("Enter title and time"); return; }
-    BUSY_LOCK = true;
     startLoader();
     try {
-      const payload = { title, time, repeat };
-      const r = await api("createReminder", { payload });
+      const r = await api("createReminder", { payload: { title, time, repeat } });
       if (r && r.ok) {
-        if (NATIVE && NATIVE.scheduleNativeAlarm) {
-          try { NATIVE.scheduleNativeAlarm(r.reminderId, title, time, repeat); } catch (_) {}
-        }
-        closeModal("remModal");
-        pushAppNotification("Reminder Scheduled", title + " at " + time + " (" + repeat + ")", "reminder", false);
-        await syncAll(true);
-      } else toast((r && r.err) || "Failed");
-    } catch (_) { toast("Error scheduling reminder"); }
-    finally { BUSY_LOCK = false; endLoader(); }
+        if (NATIVE && NATIVE.scheduleNativeAlarm) { try { NATIVE.scheduleNativeAlarm(r.reminderId, title, time, repeat); } catch (_) {} }
+        closeModal("remModal"); pushAppNotification("Reminder Set", title + " at " + time, "reminder", false); await syncAll(true);
+      }
+    } catch (_) { toast("Failed"); } finally { endLoader(); }
   }
-
   async function removeReminder(id) {
     startLoader();
     try {
       const r = await api("deleteReminder", { reminderId: id });
-      if (r && r.ok) {
-        if (NATIVE && NATIVE.cancelNativeAlarm) { try { NATIVE.cancelNativeAlarm(id); } catch (_) {} }
-        pushAppNotification("Reminder Deleted", "Alarm & reminder removed", "reminder", false);
-        await syncAll(true);
-      }
-    } catch (_) { toast("Failed to delete"); }
-    finally { endLoader(); }
+      if (r && r.ok) { if (NATIVE && NATIVE.cancelNativeAlarm) NATIVE.cancelNativeAlarm(id); pushAppNotification("Reminder Deleted", "Removed", "reminder", false); await syncAll(true); }
+    } finally { endLoader(); }
   }
 
-  /* ================= SMART ALARMS ================= */
-  function openAlarmModal() {
-    document.getElementById("alLabel").value = "";
-    document.getElementById("alTime").value = nowHM();
-    openModal("alarmModal");
-  }
-
+  function openAlarmModal() { document.getElementById("alLabel").value = ""; document.getElementById("alTime").value = nowHM(); openModal("alarmModal"); }
   function renderAlarms() {
     const list = lsGet(K.ALARMS + uidKey(), []);
-    const box = document.getElementById("alarmsList");
-    if (!list.length) { box.innerHTML = '<div class="empty">No smart alarms yet. Tap + Add Alarm to create one.</div>'; return; }
-    box.innerHTML = list.map(a => `
-      <div class="item-card">
-        <div class="item-top" style="align-items:center;">
-          <div>
-            <div style="font-size:24px;font-weight:800;line-height:1.1;">${esc(a.time)}</div>
-            <div class="item-title" style="margin-top:4px;">${esc(a.label)}</div>
-            <div class="item-meta">
-              <span class="badge b-neu">${esc(a.days.length ? a.days.join(" · ") : "One-time")}</span>
-              <span class="badge b-neu">Snooze ${a.snooze}m</span>
-            </div>
-          </div>
-          <div style="display:flex;flex-direction:column;align-items:flex-end;gap:10px;">
-            <label class="switch">
-              <input type="checkbox" ${a.enabled ? "checked" : ""} onchange="toggleSmartAlarm('${esc(a.id)}',this.checked)" />
-              <span class="slider"></span>
-            </label>
-            <button class="btn btn-ghost btn-sm" onclick="deleteSmartAlarm('${esc(a.id)}')">Delete</button>
-          </div>
+    document.getElementById("alarmsList").innerHTML = list.length ? list.map(a => `
+      <div class="item-card"><div class="item-top" style="align-items:center;">
+        <div>
+          <div style="font-size:24px;font-weight:800;">${esc(a.time)}</div>
+          <div class="item-title">${esc(a.label)}</div>
+          <div class="item-meta"><span class="badge b-neu">${esc(a.days.length ? a.days.join(" · ") : "One-time")}</span><span class="badge b-neu">Snooze ${a.snooze}m</span></div>
         </div>
-      </div>
-    `).join("");
+        <div style="display:flex;flex-direction:column;align-items:flex-end;gap:10px;">
+          <label class="switch"><input type="checkbox" ${a.enabled ? "checked" : ""} onchange="toggleSmartAlarm('${esc(a.id)}',this.checked)" /><span class="slider"></span></label>
+          <button class="btn btn-ghost btn-sm" onclick="deleteSmartAlarm('${esc(a.id)}')">Delete</button>
+        </div>
+      </div></div>
+    `).join("") : '<div class="empty">No smart alarms yet.</div>';
   }
-
   function saveSmartAlarm() {
-    const label = document.getElementById("alLabel").value.trim() || "Pulse Alarm";
-    const time = document.getElementById("alTime").value;
-    const snooze = Number(document.getElementById("alSnooze").value) || 5;
-    if (!time) { toast("Pick alarm time"); return; }
+    const label = document.getElementById("alLabel").value.trim() || "Pulse Alarm", time = document.getElementById("alTime").value, snooze = Number(document.getElementById("alSnooze").value) || 5;
+    if (!time) { toast("Pick time"); return; }
     const days = Array.from(document.querySelectorAll("#alDaysWrap .day-pill.on")).map(b => b.getAttribute("data-d"));
     const id = "ALM_" + Date.now();
     const list = lsGet(K.ALARMS + uidKey(), []);
-    const repeat = days.length ? "Daily" : "Once";
     list.push({ id, label, time, days, snooze, enabled: true, lastFired: "" });
     lsSet(K.ALARMS + uidKey(), list);
-    if (NATIVE && NATIVE.scheduleNativeAlarm) {
-      try { NATIVE.scheduleNativeAlarm(id, label, time, repeat); } catch (_) {}
-    }
-    closeModal("alarmModal");
-    renderAlarms(); renderHome();
-    pushAppNotification("Smart Alarm Armed", label + " set for " + time, "alarm", false);
+    if (NATIVE && NATIVE.scheduleNativeAlarm) { try { NATIVE.scheduleNativeAlarm(id, label, time, days.length ? "Daily" : "Once"); } catch (_) {} }
+    closeModal("alarmModal"); renderAlarms(); renderHome();
+    pushAppNotification("Alarm Armed", label + " at " + time, "alarm", false);
   }
-
   function toggleSmartAlarm(id, on) {
-    const list = lsGet(K.ALARMS + uidKey(), []);
-    const a = list.find(x => x.id === id);
+    const list = lsGet(K.ALARMS + uidKey(), []), a = list.find(x => x.id === id);
     if (!a) return;
-    a.enabled = on;
-    lsSet(K.ALARMS + uidKey(), list);
-    if (NATIVE) {
-      try {
-        if (on && NATIVE.scheduleNativeAlarm) NATIVE.scheduleNativeAlarm(a.id, a.label, a.time, a.days.length ? "Daily" : "Once");
-        if (!on && NATIVE.cancelNativeAlarm) NATIVE.cancelNativeAlarm(a.id);
-      } catch (_) {}
-    }
+    a.enabled = on; lsSet(K.ALARMS + uidKey(), list);
+    if (NATIVE) { try { if (on) NATIVE.scheduleNativeAlarm(a.id, a.label, a.time, a.days.length ? "Daily" : "Once"); else NATIVE.cancelNativeAlarm(a.id); } catch (_) {} }
     renderHome();
-    toast(on ? "Alarm enabled" : "Alarm paused");
   }
-
   function deleteSmartAlarm(id) {
-    const list = lsGet(K.ALARMS + uidKey(), []).filter(x => x.id !== id);
-    lsSet(K.ALARMS + uidKey(), list);
+    lsSet(K.ALARMS + uidKey(), lsGet(K.ALARMS + uidKey(), []).filter(x => x.id !== id));
     if (NATIVE && NATIVE.cancelNativeAlarm) { try { NATIVE.cancelNativeAlarm(id); } catch (_) {} }
     renderAlarms(); renderHome();
-    pushAppNotification("Alarm Deleted", "Smart alarm removed", "alarm", false);
   }
-
   function checkForegroundAlarms() {
-    const hm = nowHM();
-    const today = todayIso();
-    const dayName = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][new Date().getDay()];
+    const hm = nowHM(), today = todayIso(), dayName = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][new Date().getDay()];
     const list = lsGet(K.ALARMS + uidKey(), []);
-    let changed = false;
+    let ch = false;
     list.forEach(a => {
       if (!a.enabled || a.time !== hm) return;
       if (a.days.length && !a.days.includes(dayName)) return;
-      const fireStamp = today + " " + hm;
-      if (a.lastFired === fireStamp) return;
-      a.lastFired = fireStamp;
-      if (!a.days.length) a.enabled = false;
-      changed = true;
-      triggerInAppRing(a.id, a.label, a.time);
+      const st = today + " " + hm;
+      if (a.lastFired === st) return;
+      a.lastFired = st; if (!a.days.length) a.enabled = false; ch = true;
+      document.getElementById("ringTitle").textContent = a.label;
+      document.getElementById("ringTime").textContent = a.time;
+      document.getElementById("alarmRingOverlay").classList.add("open");
+      clearInterval(RING_AUDIO_T); playChime(880, 0.35); vibrateNow();
+      RING_AUDIO_T = setInterval(() => { playChime(880, 0.35); vibrateNow(); }, 1800);
     });
-    if (changed) { lsSet(K.ALARMS + uidKey(), list); renderAlarms(); }
+    if (ch) { lsSet(K.ALARMS + uidKey(), list); renderAlarms(); }
   }
-
-  function triggerInAppRing(id, title, time) {
-    ACTIVE_RING_ID = id;
-    document.getElementById("ringTitle").textContent = title;
-    document.getElementById("ringTime").textContent = time;
-    document.getElementById("alarmRingOverlay").classList.add("open");
-    pushAppNotification("Alarm Triggered", title + " (" + time + ")", "alarm", true);
-    clearInterval(RING_AUDIO_TIMER);
-    playChime(880, 0.35); vibrateNow();
-    RING_AUDIO_TIMER = setInterval(() => { playChime(880, 0.35); vibrateNow(); }, 1800);
-  }
-
   function dismissActiveAlarm() {
-    clearInterval(RING_AUDIO_TIMER);
-    document.getElementById("alarmRingOverlay").classList.remove("open");
+    clearInterval(RING_AUDIO_T); document.getElementById("alarmRingOverlay").classList.remove("open");
     if (NATIVE && NATIVE.stopNativeAlarm) { try { NATIVE.stopNativeAlarm(); } catch (_) {} }
-    pushAppNotification("Alarm Dismissed", "Have a focused session!", "alarm", true);
   }
-
   function snoozeActiveAlarm() {
-    clearInterval(RING_AUDIO_TIMER);
-    document.getElementById("alarmRingOverlay").classList.remove("open");
-    if (NATIVE && NATIVE.stopNativeAlarm) { try { NATIVE.stopNativeAlarm(); } catch (_) {} }
+    dismissActiveAlarm();
     const d = new Date(Date.now() + 5 * 60000);
     const nextHm = String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
-    const title = document.getElementById("ringTitle").textContent;
-    if (NATIVE && NATIVE.scheduleNativeAlarm) {
-      try { NATIVE.scheduleNativeAlarm("SNZ_" + Date.now(), title + " (Snooze)", nextHm, "Once"); } catch (_) {}
-    }
-    pushAppNotification("Alarm Snoozed", title + " snoozed until " + nextHm, "alarm", false);
+    const t = document.getElementById("ringTitle").textContent;
+    if (NATIVE && NATIVE.scheduleNativeAlarm) { try { NATIVE.scheduleNativeAlarm("SNZ_" + Date.now(), t + " (Snooze)", nextHm, "Once"); } catch (_) {} }
+    pushAppNotification("Alarm Snoozed", t + " until " + nextHm, "alarm", false);
   }
 
-  /* ================= MONTHLY GOALS ================= */
+  /* GOALS & MIND MAP */
   function openGoalModal(editId) {
-    const list = lsGet(K.GOALS + uidKey(), []);
-    const g = editId ? list.find(x => x.id === editId) : null;
-    document.getElementById("goalModalTitle").textContent = g ? "Edit Monthly Goal" : "New Monthly Goal";
+    const g = editId ? lsGet(K.GOALS + uidKey(), []).find(x => x.id === editId) : null;
+    document.getElementById("goalModalTitle").textContent = g ? "Edit Goal" : "New Monthly Goal";
     document.getElementById("gEditId").value = g ? g.id : "";
     document.getElementById("gTitle").value = g ? g.title : "";
     document.getElementById("gDesc").value = g ? g.desc : "";
@@ -1933,460 +1349,202 @@
     document.getElementById("gDeadline").value = g ? g.deadline : todayIso();
     openModal("goalModal");
   }
-
   function saveGoal() {
     const title = document.getElementById("gTitle").value.trim();
     if (!title) { toast("Enter goal title"); return; }
     const target = Math.max(1, Number(document.getElementById("gTarget").value) || 1);
     const current = Math.max(0, Number(document.getElementById("gCurrent").value) || 0);
-    const desc = document.getElementById("gDesc").value.trim();
-    const deadline = document.getElementById("gDeadline").value || todayIso();
-    const editId = document.getElementById("gEditId").value;
-
-    const list = lsGet(K.GOALS + uidKey(), []);
-    if (editId) {
-      const idx = list.findIndex(x => x.id === editId);
-      if (idx !== -1) list[idx] = Object.assign(list[idx], { title, desc, target, current, deadline });
-      pushAppNotification("Goal Updated", title + " (" + current + "/" + target + ")", "goal", false);
-    } else {
-      list.unshift({ id: "GL_" + Date.now(), title, desc, target, current, deadline, createdAt: todayIso() });
-      pushAppNotification("New Monthly Goal", title + " — Target: " + target, "goal", false);
-    }
-    lsSet(K.GOALS + uidKey(), list);
-    closeModal("goalModal");
+    const desc = document.getElementById("gDesc").value.trim(), deadline = document.getElementById("gDeadline").value || todayIso();
+    const editId = document.getElementById("gEditId").value, list = lsGet(K.GOALS + uidKey(), []);
+    if (editId) { const i = list.findIndex(x => x.id === editId); if (i !== -1) list[i] = Object.assign(list[i], { title, desc, target, current, deadline }); }
+    else list.unshift({ id: "GL_" + Date.now(), title, desc, target, current, deadline });
+    lsSet(K.GOALS + uidKey(), list); closeModal("goalModal");
+    pushAppNotification("Goal Saved", title, "goal", false);
     renderGoals(); renderRewards(); renderReports();
   }
-
   function stepGoal(id, delta) {
-    const list = lsGet(K.GOALS + uidKey(), []);
-    const g = list.find(x => x.id === id);
+    const list = lsGet(K.GOALS + uidKey(), []), g = list.find(x => x.id === id);
     if (!g) return;
-    const wasDone = g.current >= g.target;
-    g.current = Math.max(0, g.current + delta);
+    const was = g.current >= g.target; g.current = Math.max(0, g.current + delta);
     lsSet(K.GOALS + uidKey(), list);
-    if (!wasDone && g.current >= g.target) {
-      launchConfetti();
-      pushAppNotification("Monthly Goal Achieved!", g.title + " completed!", "goal", false);
-    } else if (delta > 0) {
-      pushAppNotification("Goal Progress", g.title + ": " + g.current + "/" + g.target, "goal", false);
-    }
+    if (!was && g.current >= g.target) { launchConfetti(); pushAppNotification("Goal Achieved!", g.title, "goal", false); }
     renderGoals(); renderRewards(); renderReports();
   }
-
-  function deleteGoal(id) {
-    const list = lsGet(K.GOALS + uidKey(), []).filter(x => x.id !== id);
-    lsSet(K.GOALS + uidKey(), list);
-    renderGoals(); renderReports();
-    toast("Goal deleted");
-  }
-
+  function deleteGoal(id) { lsSet(K.GOALS + uidKey(), lsGet(K.GOALS + uidKey(), []).filter(x => x.id !== id)); renderGoals(); renderReports(); }
   function renderGoals() {
     const list = lsGet(K.GOALS + uidKey(), []);
     const done = list.filter(g => g.current >= g.target).length;
-    const avgPct = list.length ? Math.round(list.reduce((s, g) => s + Math.min(100, (g.current / Math.max(1, g.target)) * 100), 0) / list.length) : 0;
+    const avg = list.length ? Math.round(list.reduce((s, g) => s + Math.min(100, (g.current / Math.max(1, g.target)) * 100), 0) / list.length) : 0;
     document.getElementById("goalMonthTitle").textContent = new Date().toLocaleDateString("en-IN", { month: "long", year: "numeric" }) + " Goals";
-    document.getElementById("goalMonthSub").textContent = done + " of " + list.length + " goals achieved · " + avgPct + "% avg";
-    document.getElementById("goalsOverallBar").style.width = avgPct + "%";
-
-    const box = document.getElementById("goalsList");
-    if (!list.length) { box.innerHTML = '<div class="empty">No monthly goals yet. Tap + New Goal to start tracking.</div>'; return; }
-    box.innerHTML = list.map(g => {
+    document.getElementById("goalMonthSub").textContent = done + " of " + list.length + " achieved · " + avg + "%";
+    document.getElementById("goalsOverallBar").style.width = avg + "%";
+    document.getElementById("goalsList").innerHTML = list.length ? list.map(g => {
       const pct = Math.min(100, Math.round((g.current / Math.max(1, g.target)) * 100));
-      const rem = Math.max(0, g.target - g.current);
-      return `
-        <div class="item-card ${pct >= 100 ? 'done' : ''}">
-          <div class="item-top">
-            <div>
-              <div class="item-title">${esc(g.title)}</div>
-              ${g.desc ? `<div class="item-desc">${esc(g.desc)}</div>` : ""}
-            </div>
-            <span class="badge ${pct >= 100 ? 'b-ok' : 'b-warn'}">${pct}%</span>
-          </div>
-          <div class="bar-track"><div class="bar-fill ${pct >= 100 ? '' : 'amber'}" style="width:${pct}%;"></div></div>
-          <div class="item-meta">
-            <span class="badge b-neu">${g.current} / ${g.target}</span>
-            <span class="badge b-neu">${rem > 0 ? rem + " left" : "Completed"}</span>
-            <span class="badge b-neu">📅 ${esc(g.deadline)}</span>
-          </div>
-          <div class="item-acts">
-            <button class="btn btn-green btn-sm" onclick="stepGoal('${esc(g.id)}',1)">+1 Progress</button>
-            <button class="btn btn-sm" onclick="stepGoal('${esc(g.id)}',-1)">-1</button>
-            <button class="btn btn-ghost btn-sm" onclick="openGoalModal('${esc(g.id)}')">Edit</button>
-            <button class="btn btn-ghost btn-sm" onclick="deleteGoal('${esc(g.id)}')">Delete</button>
-          </div>
+      return `<div class="item-card ${pct >= 100 ? 'done' : ''}">
+        <div class="item-top"><div><div class="item-title">${esc(g.title)}</div>${g.desc ? `<div class="item-desc">${esc(g.desc)}</div>` : ""}</div><span class="badge ${pct >= 100 ? 'b-ok' : 'b-warn'}">${pct}%</span></div>
+        <div class="bar-track"><div class="bar-fill ${pct >= 100 ? '' : 'amber'}" style="width:${pct}%;"></div></div>
+        <div class="item-meta"><span class="badge b-neu">${g.current}/${g.target}</span><span class="badge b-neu">📅 ${esc(g.deadline)}</span></div>
+        <div class="item-acts">
+          <button class="btn btn-green btn-sm" onclick="stepGoal('${esc(g.id)}',1)">+1</button>
+          <button class="btn btn-sm" onclick="stepGoal('${esc(g.id)}',-1)">-1</button>
+          <button class="btn btn-ghost btn-sm" onclick="openGoalModal('${esc(g.id)}')">Edit</button>
+          <button class="btn btn-ghost btn-sm" onclick="deleteGoal('${esc(g.id)}')">Del</button>
         </div>
-      `;
-    }).join("");
+      </div>`;
+    }).join("") : '<div class="empty">No monthly goals yet.</div>';
   }
 
-  /* ================= INTERACTIVE MIND MAP (TOUCH + MOUSE) ================= */
-  let MM = { nodes: [], edges: [], zoom: 1, panX: -480, panY: -360 };
-  let MM_SEL = null;
-  let MM_CONNECT_MODE = false;
-  let MM_INIT_DONE = false;
-
-  function loadMindMapData() {
-    const saved = lsGet(K.MM + uidKey(), null);
-    if (saved && Array.isArray(saved.nodes) && saved.nodes.length) {
-      MM = saved;
-    } else {
-      MM = {
-        zoom: 1, panX: -540, panY: -380,
-        nodes: [
-          { id: "N1", text: "2026 Vision", x: 660, y: 500, kind: "root" },
-          { id: "N2", text: "Focus & Skills", x: 520, y: 400, kind: "idea" },
-          { id: "N3", text: "Health & Discipline", x: 800, y: 400, kind: "idea" }
-        ],
-        edges: [{ from: "N1", to: "N2" }, { from: "N1", to: "N3" }]
-      };
-      saveMindMapData();
-    }
+  let MM = { nodes: [], edges: [], zoom: 1, panX: -540, panY: -380 }, MM_SEL = null, MM_CONN = false, MM_BOUND = false;
+  function loadMM() {
+    const s = lsGet(K.MM + uidKey(), null);
+    if (s && s.nodes && s.nodes.length) MM = s;
+    else { MM = { zoom: 1, panX: -540, panY: -380, nodes: [{ id: "N1", text: "My Vision", x: 660, y: 500, kind: "root" }, { id: "N2", text: "Skills", x: 520, y: 400 }, { id: "N3", text: "Fitness", x: 800, y: 400 }], edges: [{ from: "N1", to: "N2" }, { from: "N1", to: "N3" }] }; lsSet(K.MM + uidKey(), MM); }
   }
-  function saveMindMapData() { lsSet(K.MM + uidKey(), MM); }
-
   function renderMindMap() {
-    loadMindMapData();
-    const vp = document.getElementById("mmViewport");
-    vp.style.transform = `translate(${MM.panX}px, ${MM.panY}px) scale(${MM.zoom})`;
-
-    const svg = document.getElementById("mmEdges");
-    svg.innerHTML = MM.edges.map(e => {
-      const a = MM.nodes.find(n => n.id === e.from);
-      const b = MM.nodes.find(n => n.id === e.to);
-      if (!a || !b) return "";
-      return `<line x1="${a.x + 65}" y1="${a.y + 20}" x2="${b.x + 65}" y2="${b.y + 20}" stroke="rgba(255,255,255,0.28)" stroke-width="2" />`;
+    loadMM();
+    document.getElementById("mmViewport").style.transform = `translate(${MM.panX}px,${MM.panY}px) scale(${MM.zoom})`;
+    document.getElementById("mmEdges").innerHTML = MM.edges.map(e => {
+      const a = MM.nodes.find(n => n.id === e.from), b = MM.nodes.find(n => n.id === e.to);
+      return (a && b) ? `<line x1="${a.x + 65}" y1="${a.y + 20}" x2="${b.x + 65}" y2="${b.y + 20}" stroke="rgba(255,255,255,0.28)" stroke-width="2"/>` : "";
     }).join("");
-
-    const nBox = document.getElementById("mmNodes");
-    nBox.innerHTML = MM.nodes.map(n => `
-      <div class="mm-node ${n.kind || ''} ${MM_SEL === n.id ? 'selected' : ''}" data-nid="${esc(n.id)}" style="left:${n.x}px;top:${n.y}px;">
-        ${esc(n.text)}
-      </div>
-    `).join("");
-
-    if (!MM_INIT_DONE) bindMindMapGestures();
-  }
-
-  function bindMindMapGestures() {
-    MM_INIT_DONE = true;
-    const stage = document.getElementById("mmStage");
-    let dragNode = null, isPan = false, sx = 0, sy = 0, ox = 0, oy = 0, moved = false;
-
-    function pt(ev) {
-      const t = ev.touches ? ev.touches[0] : ev;
-      return { x: t.clientX, y: t.clientY };
+    document.getElementById("mmNodes").innerHTML = MM.nodes.map(n => `<div class="mm-node ${n.kind || ''} ${MM_SEL === n.id ? 'selected' : ''}" data-nid="${esc(n.id)}" style="left:${n.x}px;top:${n.y}px;">${esc(n.text)}</div>`).join("");
+    if (!MM_BOUND) {
+      MM_BOUND = true;
+      const st = document.getElementById("mmStage");
+      let dn = null, pan = false, sx = 0, sy = 0, ox = 0, oy = 0, mv = false;
+      const pt = e => { const t = e.touches ? e.touches[0] : e; return { x: t.clientX, y: t.clientY }; };
+      const down = e => {
+        const p = pt(e), ne = e.target.closest(".mm-node"); mv = false; sx = p.x; sy = p.y;
+        if (ne) {
+          const nid = ne.getAttribute("data-nid");
+          if (MM_CONN && MM_SEL && MM_SEL !== nid) {
+            const idx = MM.edges.findIndex(x => (x.from === MM_SEL && x.to === nid) || (x.from === nid && x.to === MM_SEL));
+            if (idx !== -1) MM.edges.splice(idx, 1); else MM.edges.push({ from: MM_SEL, to: nid });
+            MM_CONN = false; document.getElementById("btnMmConnect").classList.remove("btn-amber");
+            lsSet(K.MM + uidKey(), MM); renderMindMap(); return;
+          }
+          MM_SEL = nid; dn = MM.nodes.find(n => n.id === nid); if (dn) { ox = dn.x; oy = dn.y; } renderMindMap();
+        } else { pan = true; ox = MM.panX; oy = MM.panY; }
+      };
+      const move = e => {
+        if (!dn && !pan) return; e.preventDefault(); const p = pt(e), dx = p.x - sx, dy = p.y - sy;
+        if (Math.abs(dx) > 3 || Math.abs(dy) > 3) mv = true;
+        if (dn) { dn.x = Math.round(ox + dx / MM.zoom); dn.y = Math.round(oy + dy / MM.zoom); renderMindMap(); }
+        else { MM.panX = Math.round(ox + dx); MM.panY = Math.round(oy + dy); document.getElementById("mmViewport").style.transform = `translate(${MM.panX}px,${MM.panY}px) scale(${MM.zoom})`; }
+      };
+      const up = () => { if (dn || pan) { if (mv) lsSet(K.MM + uidKey(), MM); dn = null; pan = false; } };
+      st.addEventListener("mousedown", down); window.addEventListener("mousemove", move); window.addEventListener("mouseup", up);
+      st.addEventListener("touchstart", down, { passive: false }); st.addEventListener("touchmove", move, { passive: false }); st.addEventListener("touchend", up);
     }
-
-    function onStart(ev) {
-      const p = pt(ev);
-      const nodeEl = ev.target.closest(".mm-node");
-      moved = false; sx = p.x; sy = p.y;
-      if (nodeEl) {
-        const nid = nodeEl.getAttribute("data-nid");
-        if (MM_CONNECT_MODE && MM_SEL && MM_SEL !== nid) {
-          const existsIdx = MM.edges.findIndex(e => (e.from === MM_SEL && e.to === nid) || (e.from === nid && e.to === MM_SEL));
-          if (existsIdx !== -1) { MM.edges.splice(existsIdx, 1); toast("Connection removed"); }
-          else { MM.edges.push({ from: MM_SEL, to: nid }); toast("Nodes connected"); }
-          MM_CONNECT_MODE = false;
-          document.getElementById("btnMmConnect").classList.remove("btn-amber");
-          saveMindMapData(); renderMindMap();
-          return;
-        }
-        MM_SEL = nid;
-        dragNode = MM.nodes.find(n => n.id === nid);
-        if (dragNode) { ox = dragNode.x; oy = dragNode.y; }
-        renderMindMap();
-      } else {
-        isPan = true; ox = MM.panX; oy = MM.panY;
-      }
-    }
-
-    function onMove(ev) {
-      if (!dragNode && !isPan) return;
-      ev.preventDefault();
-      const p = pt(ev);
-      const dx = p.x - sx, dy = p.y - sy;
-      if (Math.abs(dx) > 3 || Math.abs(dy) > 3) moved = true;
-      if (dragNode) {
-        dragNode.x = Math.round(ox + dx / MM.zoom);
-        dragNode.y = Math.round(oy + dy / MM.zoom);
-        renderMindMap();
-      } else if (isPan) {
-        MM.panX = Math.round(ox + dx);
-        MM.panY = Math.round(oy + dy);
-        document.getElementById("mmViewport").style.transform = `translate(${MM.panX}px, ${MM.panY}px) scale(${MM.zoom})`;
-      }
-    }
-
-    function onEnd() {
-      if (dragNode || isPan) {
-        if (moved) saveMindMapData();
-        dragNode = null; isPan = false;
-      }
-    }
-
-    stage.addEventListener("mousedown", onStart);
-    window.addEventListener("mousemove", onMove);
-    window.addEventListener("mouseup", onEnd);
-    stage.addEventListener("touchstart", onStart, { passive: false });
-    stage.addEventListener("touchmove", onMove, { passive: false });
-    stage.addEventListener("touchend", onEnd);
   }
-
-  function mmAddNode() {
-    const txt = prompt("New node title:");
-    if (!txt || !txt.trim()) return;
-    const parent = MM.nodes.find(n => n.id === MM_SEL) || MM.nodes[0];
-    const nid = "N_" + Date.now();
-    const nx = parent ? parent.x + Math.round((Math.random() - 0.5) * 220) : 660;
-    const ny = parent ? parent.y + 95 : 500;
-    MM.nodes.push({ id: nid, text: txt.trim(), x: nx, y: ny, kind: "idea" });
-    if (parent) MM.edges.push({ from: parent.id, to: nid });
-    MM_SEL = nid;
-    saveMindMapData(); renderMindMap();
-  }
-
-  function mmToggleConnect() {
-    if (!MM_SEL) { toast("Tap a node first, then tap Connect"); return; }
-    MM_CONNECT_MODE = !MM_CONNECT_MODE;
-    document.getElementById("btnMmConnect").classList.toggle("btn-amber", MM_CONNECT_MODE);
-    document.getElementById("mmHint").textContent = MM_CONNECT_MODE
-      ? "Now tap another node to connect or disconnect."
-      : "Tap a node to select. Drag to reposition. Layout auto-saves.";
-  }
-
-  function mmEditSelected() {
-    const n = MM.nodes.find(x => x.id === MM_SEL);
-    if (!n) { toast("Select a node first"); return; }
-    const txt = prompt("Edit node text:", n.text);
-    if (txt && txt.trim()) { n.text = txt.trim(); saveMindMapData(); renderMindMap(); }
-  }
-
-  function mmDeleteSelected() {
-    if (!MM_SEL) { toast("Select a node first"); return; }
-    if (MM.nodes.length <= 1) { toast("Keep at least one central node"); return; }
-    MM.nodes = MM.nodes.filter(n => n.id !== MM_SEL);
-    MM.edges = MM.edges.filter(e => e.from !== MM_SEL && e.to !== MM_SEL);
-    MM_SEL = null;
-    saveMindMapData(); renderMindMap();
-  }
-
+  function mmAddNode() { const t = prompt("Node title:"); if (!t || !t.trim()) return; const p = MM.nodes.find(n => n.id === MM_SEL) || MM.nodes[0]; const id = "N_" + Date.now(); MM.nodes.push({ id, text: t.trim(), x: p.x + Math.round((Math.random() - 0.5) * 200), y: p.y + 90 }); MM.edges.push({ from: p.id, to: id }); MM_SEL = id; lsSet(K.MM + uidKey(), MM); renderMindMap(); }
+  function mmToggleConnect() { if (!MM_SEL) { toast("Select a node first"); return; } MM_CONN = !MM_CONN; document.getElementById("btnMmConnect").classList.toggle("btn-amber", MM_CONN); }
+  function mmEditSelected() { const n = MM.nodes.find(x => x.id === MM_SEL); if (!n) return; const t = prompt("Edit node:", n.text); if (t && t.trim()) { n.text = t.trim(); lsSet(K.MM + uidKey(), MM); renderMindMap(); } }
+  function mmDeleteSelected() { if (!MM_SEL || MM.nodes.length <= 1) return; MM.nodes = MM.nodes.filter(n => n.id !== MM_SEL); MM.edges = MM.edges.filter(e => e.from !== MM_SEL && e.to !== MM_SEL); MM_SEL = null; lsSet(K.MM + uidKey(), MM); renderMindMap(); }
   function mmSyncGoals() {
-    const goals = lsGet(K.GOALS + uidKey(), []);
-    if (!goals.length) { toast("Create a Monthly Goal first"); return; }
-    const root = MM.nodes[0];
-    let added = 0;
-    goals.forEach((g, idx) => {
-      if (MM.nodes.some(n => n.goalId === g.id)) return;
-      const nid = "NG_" + g.id;
-      MM.nodes.push({ id: nid, goalId: g.id, text: "🎯 " + g.title, x: root.x + ((idx % 2 === 0 ? -1 : 1) * 160), y: root.y + 110 + (idx * 65), kind: "goal" });
-      MM.edges.push({ from: root.id, to: nid });
-      added++;
-    });
-    saveMindMapData(); renderMindMap();
-    toast(added ? ("Linked " + added + " monthly goals to Mind Map") : "All monthly goals already linked");
+    const goals = lsGet(K.GOALS + uidKey(), []); if (!goals.length) { toast("Add a monthly goal first"); return; }
+    const root = MM.nodes[0]; let add = 0;
+    goals.forEach((g, i) => { if (MM.nodes.some(n => n.goalId === g.id)) return; const id = "NG_" + g.id; MM.nodes.push({ id, goalId: g.id, text: "🎯 " + g.title, x: root.x + (i % 2 ? 150 : -150), y: root.y + 100 + i * 60, kind: "goal" }); MM.edges.push({ from: root.id, to: id }); add++; });
+    lsSet(K.MM + uidKey(), MM); renderMindMap(); toast(add ? ("Linked " + add + " goals") : "Goals already linked");
   }
+  function mmZoom(d) { MM.zoom = Math.max(0.55, Math.min(1.6, Math.round((MM.zoom + d) * 100) / 100)); lsSet(K.MM + uidKey(), MM); renderMindMap(); }
+  function mmResetView() { MM.zoom = 1; MM.panX = -540; MM.panY = -380; lsSet(K.MM + uidKey(), MM); renderMindMap(); }
 
-  function mmZoom(delta) {
-    MM.zoom = Math.max(0.55, Math.min(1.6, Math.round((MM.zoom + delta) * 100) / 100));
-    saveMindMapData(); renderMindMap();
-  }
-
-  function mmResetView() {
-    MM.zoom = 1; MM.panX = -540; MM.panY = -380;
-    saveMindMapData(); renderMindMap();
-  }
-
-  /* ================= REWARDS, REPORTS & EXPORT ================= */
+  /* REWARDS & REPORTS */
   function renderRewards() {
     const wk = (DASH && DASH.weekly) || { weekKey: "—", completed: 0, total: 0, pct: 0, goal: 80, eligible: false, rewardTitle: "Weekly Mystery Reward" };
     document.getElementById("rwdPctTxt").textContent = wk.pct + "%";
     document.getElementById("rwdTitle").textContent = wk.rewardTitle;
-    document.getElementById("rwdStats").textContent = wk.completed + " / " + wk.total + " eligible tasks done (Goal: " + wk.goal + "%)";
-    document.getElementById("rwdWeekKey").textContent = "Week starting: " + wk.weekKey;
-    const badge = document.getElementById("rwdEligBadge");
-    badge.textContent = wk.eligible ? "Reward Eligible!" : "Target " + wk.goal + "%";
-    badge.className = "badge " + (wk.eligible ? "b-ok" : "b-warn");
-    const offset = 226.2 * (1 - Math.min(100, wk.pct) / 100);
-    document.getElementById("rwdRing").setAttribute("stroke-dashoffset", offset.toFixed(1));
+    document.getElementById("rwdStats").textContent = wk.completed + " / " + wk.total + " tasks (Goal: " + wk.goal + "%)";
+    document.getElementById("rwdWeekKey").textContent = "Week: " + wk.weekKey;
+    const b = document.getElementById("rwdEligBadge");
+    b.textContent = wk.eligible ? "Eligible!" : "Target " + wk.goal + "%"; b.className = "badge " + (wk.eligible ? "b-ok" : "b-warn");
+    document.getElementById("rwdRing").setAttribute("stroke-dashoffset", (226.2 * (1 - Math.min(100, wk.pct) / 100)).toFixed(1));
 
-    const achs = computeAchievements();
-    const unl = achs.filter(a => a.ok).length;
-    document.getElementById("achCounter").textContent = unl + " / " + achs.length;
-    document.getElementById("achGrid").innerHTML = achs.map(a => `
-      <div class="ach-card ${a.ok ? 'unlocked' : ''}">
-        <div style="display:flex;justify-content:space-between;align-items:center;">
-          <span class="ach-ico">${a.ico}</span>
-          <span class="badge ${a.ok ? 'b-ok' : 'b-neu'}">${a.ok ? 'Unlocked' : 'Locked'}</span>
-        </div>
-        <div class="ach-name">${esc(a.name)}</div>
-        <div class="ach-desc">${esc(a.desc)}</div>
-      </div>
-    `).join("");
+    const doneT = TASKS.filter(t => t.status === "Completed").length, str = (DASH && DASH.streak) || 0, gDone = lsGet(K.GOALS + uidKey(), []).filter(g => g.current >= g.target).length;
+    const achs = [
+      { ico: "⚡", n: "First Quest", d: "Complete 1 task", ok: doneT >= 1 },
+      { ico: "🔥", n: "5 Quests", d: "Complete 5 tasks", ok: doneT >= 5 },
+      { ico: "💎", n: "10 Quests", d: "Complete 10 tasks", ok: doneT >= 10 },
+      { ico: "🗓️", n: "7-Day Streak", d: "7 days active", ok: str >= 7 },
+      { ico: "👑", n: "30-Day Legend", d: "30 days active", ok: str >= 30 },
+      { ico: "🎯", n: "Goal Crusher", d: "Finish 1 goal", ok: gDone >= 1 },
+      { ico: "🏆", n: "Weekly Champ", d: "Hit 80% weekly", ok: Boolean(wk.eligible) },
+      { ico: "🌟", n: "Perfect Week", d: "100% weekly", ok: wk.total > 0 && wk.pct === 100 }
+    ];
+    document.getElementById("achCounter").textContent = achs.filter(a => a.ok).length + " / " + achs.length;
+    document.getElementById("achGrid").innerHTML = achs.map(a => `<div class="ach-card ${a.ok ? 'unlocked' : ''}">
+      <div style="display:flex;justify-content:space-between;align-items:center;"><span style="font-size:20px;">${a.ico}</span><span class="badge ${a.ok ? 'b-ok' : 'b-neu'}">${a.ok ? 'Unlocked' : 'Locked'}</span></div>
+      <div style="font-size:13px;font-weight:700;">${a.n}</div><div class="sec-sub">${a.d}</div>
+    </div>`).join("");
   }
 
   function renderReports() {
-    const td = (DASH && DASH.today) || { completed: 0, total: 0, pct: 0 };
-    const wk = (DASH && DASH.weekly) || { completed: 0, total: 0, pct: 0 };
-    const goals = lsGet(K.GOALS + uidKey(), []);
-    const gDone = goals.filter(g => g.current >= g.target).length;
-    const gPct = goals.length ? Math.round((gDone / goals.length) * 100) : 0;
+    const td = (DASH && DASH.today) || { completed: 0, total: 0, pct: 0 }, wk = (DASH && DASH.weekly) || { completed: 0, total: 0, pct: 0 };
+    const goals = lsGet(K.GOALS + uidKey(), []), gd = goals.filter(g => g.current >= g.target).length;
+    document.getElementById("repDaily").textContent = td.pct + "%"; document.getElementById("repDailySub").textContent = td.completed + "/" + td.total;
+    document.getElementById("repWeekly").textContent = wk.pct + "%"; document.getElementById("repWeeklySub").textContent = wk.completed + "/" + wk.total;
+    document.getElementById("repGoals").textContent = (goals.length ? Math.round((gd / goals.length) * 100) : 0) + "%"; document.getElementById("repGoalsSub").textContent = gd + "/" + goals.length;
+    document.getElementById("repXp").textContent = ((DASH && DASH.xp) || 0) + " XP"; document.getElementById("repStreakSub").textContent = ((DASH && DASH.streak) || 0) + "d streak";
 
-    document.getElementById("repDaily").textContent = td.pct + "%";
-    document.getElementById("repDailySub").textContent = td.completed + " / " + td.total + " today";
-    document.getElementById("repWeekly").textContent = wk.pct + "%";
-    document.getElementById("repWeeklySub").textContent = wk.completed + " / " + wk.total + " this week";
-    document.getElementById("repGoals").textContent = gPct + "%";
-    document.getElementById("repGoalsSub").textContent = gDone + " / " + goals.length + " achieved";
-    document.getElementById("repXp").textContent = ((DASH && DASH.xp) || 0) + " XP";
-    document.getElementById("repStreakSub").textContent = ((DASH && DASH.streak) || 0) + " day streak";
-
-    // Build real 7-day completed tasks SVG bar chart
     const days = [];
     for (let i = 6; i >= 0; i--) {
-      const d = new Date(Date.now() - i * 86400000);
-      const iso = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
-      const lbl = d.toLocaleDateString("en-IN", { weekday: "short" });
-      const cnt = TASKS.filter(t => t.status === "Completed" && String(t.completedAt || t.updatedAt || t.dueDate).slice(0, 10) === iso).length;
-      days.push({ lbl, cnt });
+      const dt = new Date(Date.now() - i * 86400000);
+      const iso = dt.getFullYear() + "-" + String(dt.getMonth() + 1).padStart(2, "0") + "-" + String(dt.getDate()).padStart(2, "0");
+      days.push({ lbl: dt.toLocaleDateString("en-IN", { weekday: "short" }), cnt: TASKS.filter(t => t.status === "Completed" && String(t.completedAt || t.updatedAt || t.dueDate).slice(0, 10) === iso).length });
     }
     const maxV = Math.max(1, ...days.map(x => x.cnt));
-    const bars = days.map((d, i) => {
-      const h = Math.max(6, Math.round((d.cnt / maxV) * 90));
-      const x = 14 + i * 44;
-      const y = 110 - h;
-      return `
-        <rect x="${x}" y="${y}" width="24" height="${h}" rx="6" fill="${d.cnt > 0 ? '#22c55e' : 'rgba(255,255,255,0.12)'}" />
-        <text x="${x + 12}" y="${y - 6}" fill="#e5e7eb" font-size="10" font-weight="700" text-anchor="middle">${d.cnt}</text>
-        <text x="${x + 12}" y="130" fill="#9393a8" font-size="10" text-anchor="middle">${d.lbl}</text>
-      `;
-    }).join("");
-    document.getElementById("repChart").innerHTML = `<svg viewBox="0 0 320 140" style="width:100%;height:140px;">${bars}</svg>`;
+    document.getElementById("repChart").innerHTML = `<svg viewBox="0 0 320 140" style="width:100%;height:140px;">` + days.map((d, i) => {
+      const h = Math.max(6, Math.round((d.cnt / maxV) * 90)), x = 14 + i * 44, y = 110 - h;
+      return `<rect x="${x}" y="${y}" width="24" height="${h}" rx="6" fill="${d.cnt ? '#22c55e' : 'rgba(255,255,255,0.12)'}"/><text x="${x + 12}" y="${y - 6}" fill="#e5e7eb" font-size="10" font-weight="700" text-anchor="middle">${d.cnt}</text><text x="${x + 12}" y="130" fill="#9393a8" font-size="10" text-anchor="middle">${d.lbl}</text>`;
+    }).join("") + `</svg>`;
   }
 
-  function exportReport(format) {
+  function exportReport(fmt) {
     const rows = [["Task_Id", "Title", "Priority", "Due_Date", "Status", "Updated_At"]];
     TASKS.forEach(t => rows.push([t.taskId, t.title, t.priority, t.dueDate, t.status, t.updatedAt]));
-    const sep = format === "xls" ? "\t" : ",";
-    const content = rows.map(r => r.map(c => '"' + String(c == null ? "" : c).replace(/"/g, '""') + '"').join(sep)).join("\n");
-    const mime = format === "xls" ? "application/vnd.ms-excel;charset=utf-8;" : "text/csv;charset=utf-8;";
-    const blob = new Blob([content], { type: mime });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "pulse_report_" + todayIso() + "." + (format === "xls" ? "xls" : "csv");
-    document.body.appendChild(a); a.click(); document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-    toast("Exported " + format.toUpperCase() + " report");
+    const sep = fmt === "xls" ? "\t" : ",";
+    const txt = rows.map(r => r.map(c => '"' + String(c == null ? "" : c).replace(/"/g, '""') + '"').join(sep)).join("\n");
+    const blob = new Blob([txt], { type: fmt === "xls" ? "application/vnd.ms-excel;charset=utf-8;" : "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob), a = document.createElement("a");
+    a.href = url; a.download = "pulse_progress_" + todayIso() + "." + (fmt === "xls" ? "xls" : "csv");
+    document.body.appendChild(a); a.click(); document.body.removeChild(a); URL.revokeObjectURL(url);
+    toast("Exported " + fmt.toUpperCase());
   }
 
-  /* ================= PROFILE & NATIVE PERMISSIONS ================= */
+  /* PROFILE */
   function renderProfile() {
     const u = SESSION.user || {};
-    document.getElementById("profRole").textContent = u.role || "Member";
     document.getElementById("pName").value = u.name || "";
+    document.getElementById("pAge").value = u.age || "";
+    document.getElementById("pGender").value = u.gender || "Male";
     document.getElementById("pPhone").value = u.phone || "";
-    document.getElementById("pTag").value = u.tag || "Personal";
   }
-
   async function saveProfile() {
     const payload = {
       name: document.getElementById("pName").value.trim(),
-      phone: document.getElementById("pPhone").value.trim(),
-      tag: document.getElementById("pTag").value.trim()
+      age: document.getElementById("pAge").value.trim(),
+      gender: document.getElementById("pGender").value,
+      phone: document.getElementById("pPhone").value.trim()
     };
-    if (!payload.name) { toast("Name cannot be empty"); return; }
+    if (!payload.name) { toast("Name required"); return; }
     startLoader();
     try {
       const r = await api("updateProfile", { payload });
-      if (r && r.ok) {
-        saveSession(SESSION.token, r.user);
-        renderHeader(); renderProfile();
-        pushAppNotification("Profile Updated", "Saved changes for " + r.user.name, "profile", false);
-      } else toast((r && r.err) || "Failed");
-    } catch (_) { toast("Network error"); }
-    finally { endLoader(); }
+      if (r && r.ok) { saveSession(SESSION.token, r.user); renderEverything(); pushAppNotification("Profile Saved", "Updated details for " + r.user.name, "profile", false); }
+    } catch (_) { toast("Network error"); } finally { endLoader(); }
   }
-
-  async function updatePin() {
-    const oldPin = document.getElementById("pinOld").value.trim();
-    const newPin = document.getElementById("pinNew").value.trim();
-    if (!oldPin || !newPin) { toast("Enter current and new PIN"); return; }
-    startLoader();
-    try {
-      const r = await api("changePin", { oldPin, newPin });
-      if (r && r.ok) {
-        document.getElementById("pinOld").value = "";
-        document.getElementById("pinNew").value = "";
-        pushAppNotification("PIN Changed", "Your login PIN was updated securely.", "security", false);
-      } else toast((r && r.err) || "Failed");
-    } catch (_) { toast("Network error"); }
-    finally { endLoader(); }
-  }
-
   function savePrefs() {
     PREFS.sound = document.getElementById("prefSound").checked;
     PREFS.vibe = document.getElementById("prefVibe").checked;
-    lsSet(K.PREFS + uidKey(), PREFS);
-    toast("Preferences saved");
+    lsSet(K.PREFS + uidKey(), PREFS); toast("Saved");
   }
 
-  function openDesktopDash() {
-    window.open(API_URL + "?page=dash", "_blank");
-  }
-
-  function openNativeWizard() {
-    if (NATIVE && NATIVE.openPermissionWizard) {
-      NATIVE.openPermissionWizard();
-    } else if (NATIVE && NATIVE.openSpecialPermission) {
-      NATIVE.openSpecialPermission("wizard");
-    } else {
-      toast("Open inside Pulse Android APK to manage device permissions");
-    }
-  }
-
-  window.refreshPermBadges = function () {
-    const grid = document.getElementById("permStatusGrid");
-    const badge = document.getElementById("permSummaryBadge");
-    const homeCard = document.getElementById("homePermCard");
-    if (!NATIVE || !NATIVE.getSpecialPermissionStatus) {
-      badge.textContent = "Browser Mode";
-      grid.innerHTML = '<div class="sec-sub" style="grid-column:1/-1;">Install the Android APK for native alarms & background sync.</div>';
-      homeCard.style.display = "none";
-      return;
-    }
-    try {
-      const st = JSON.parse(NATIVE.getSpecialPermissionStatus());
-      const items = [
-        ["Notifications", st.notif],
-        ["Accessibility", st.accessibility],
-        ["Usage Access", st.usage],
-        ["Battery Free", st.battery],
-        ["Exact Alarms", st.alarm],
-        ["SMS / Calls", st.sms]
-      ];
-      const okCnt = items.filter(x => x[1]).length;
-      badge.textContent = okCnt + " / " + items.length + " Active";
-      badge.className = "badge " + (okCnt === items.length ? "b-ok" : "b-warn");
-      homeCard.style.display = okCnt < items.length ? "block" : "none";
-      grid.innerHTML = items.map(it => `
-        <div class="stat-tile" style="display:flex;justify-content:space-between;align-items:center;padding:9px 10px;">
-          <span style="font-size:12px;font-weight:600;">${it[0]}</span>
-          <span class="badge ${it[1] ? 'b-ok' : 'b-err'}">${it[1] ? 'ON' : 'OFF'}</span>
-        </div>
-      `).join("");
-    } catch (_) {}
-  };
-
-  /* ================= MODALS & BOOT ================= */
   function openModal(id) { document.getElementById(id).classList.add("open"); }
   function closeModal(id) { document.getElementById(id).classList.remove("open"); }
 
   (function boot() {
-    if ("serviceWorker" in navigator) {
-      navigator.serviceWorker.register("./service-worker.js").catch(() => {});
-    }
-    // Load session from localStorage or Android Native bridge (prevents restart/re-login)
+    if ("serviceWorker" in navigator) navigator.serviceWorker.register("./service-worker.js").catch(() => {});
     let saved = lsGet(K.SESSION, null);
     if ((!saved || !saved.token) && NATIVE && NATIVE.getSavedSession) {
       try {
@@ -2397,12 +1555,11 @@
         }
       } catch (_) {}
     }
-
-    if (saved && saved.token) {
+    if (saved && saved.token && saved.user) {
       SESSION = saved;
       enterApp();
     } else {
-      showAuth();
+      document.getElementById("onboardView").style.display = "flex";
     }
   })();
 </script>
