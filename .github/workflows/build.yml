@@ -18,7 +18,7 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Configure Android SDK and Launcher Icon
+      - name: Configure Android SDK and HD Launcher Icons
         run: |
           SDK_PATH="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
           echo "sdk.dir=$SDK_PATH" > local.properties
@@ -26,18 +26,30 @@ jobs:
           printf "\n24333f8a63b6825ea9c5514f83c2829b004d1fee\n8933bad161af4178b1185d1a37fbf41ea5269c55\nd56f5187479451eabf01fb78af6dfcb131a6481e\n" > "$SDK_PATH/licenses/android-sdk-license"
           yes | "$SDK_PATH/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK_PATH" "platforms;android-34" "build-tools;34.0.0" || true
 
-          mkdir -p app/src/main/res/mipmap-hdpi
-          OUT_ICON="app/src/main/res/mipmap-hdpi/ic_launcher.png"
-          if [ -f "Gemini_Generated_Image.png" ]; then
-            if command -v convert >/dev/null 2>&1; then
-              convert "Gemini_Generated_Image.png" -resize 192x192 PNG32:"$OUT_ICON" || true
-            else
-              python3 -c "from PIL import Image; Image.open('Gemini_Generated_Image.png').convert('RGBA').resize((192,192)).save('$OUT_ICON', 'PNG')" 2>/dev/null || true
+          SRC_ICON=""
+          for f in "icon.png" "Chrome Lightning Bolt Emblem.png" "Gemini_Generated_Image.png"; do
+            if [ -f "$f" ]; then
+              SRC_ICON="$f"
+              break
             fi
-          fi
-          if [ ! -f "$OUT_ICON" ] || ! python3 -c "import sys; d=open(sys.argv[1],'rb').read(8); sys.exit(0 if d==b'\x89PNG\r\n\x1a\n' else 1)" "$OUT_ICON"; then
-            python3 -c "import zlib,struct; w=h=96; raw=b''.join(b'\x00'+b'\x6c\x5c\xe7\xff'*w for _ in range(h)); chk=lambda t,d:struct.pack('>I',len(d))+t+d+struct.pack('>I',zlib.crc32(t+d)&0xffffffff); open('$OUT_ICON','wb').write(b'\x89PNG\r\n\x1a\n'+chk(b'IHDR',struct.pack('>IIBBBBB',w,h,8,6,0,0,0))+chk(b'IDAT',zlib.compress(raw))+chk(b'IEND',b''))"
-          fi
+          done
+
+          for entry in "mipmap-mdpi:48" "mipmap-hdpi:72" "mipmap-xhdpi:96" "mipmap-xxhdpi:144" "mipmap-xxxhdpi:192"; do
+            DIR="app/src/main/res/${entry%%:*}"
+            SZ="${entry##*:}"
+            mkdir -p "$DIR"
+            if [ -n "$SRC_ICON" ]; then
+              if command -v convert >/dev/null 2>&1; then
+                convert "$SRC_ICON" -resize "${SZ}x${SZ}!" PNG32:"$DIR/ic_launcher.png" || true
+                cp "$DIR/ic_launcher.png" "$DIR/ic_launcher_round.png" 2>/dev/null || true
+              else
+                python3 -c "import sys; from PIL import Image; im=Image.open(sys.argv[1]).convert('RGBA').resize((int(sys.argv[2]),int(sys.argv[2]))); im.save(sys.argv[3],'PNG'); im.save(sys.argv[4],'PNG')" "$SRC_ICON" "$SZ" "$DIR/ic_launcher.png" "$DIR/ic_launcher_round.png" 2>/dev/null || true
+              fi
+            fi
+            if [ ! -f "$DIR/ic_launcher.png" ] || ! python3 -c "import sys; d=open(sys.argv[1],'rb').read(8); sys.exit(0 if d==b'\x89PNG\r\n\x1a\n' else 1)" "$DIR/ic_launcher.png"; then
+              python3 -c "import zlib,struct,sys; w=h=int(sys.argv[1]); raw=b''.join(b'\x00'+b'\x10\x10\x16\xff'*w for _ in range(h)); chk=lambda t,d:struct.pack('>I',len(d))+t+d+struct.pack('>I',zlib.crc32(t+d)&0xffffffff); data=b'\x89PNG\r\n\x1a\n'+chk(b'IHDR',struct.pack('>IIBBBBB',w,h,8,6,0,0,0))+chk(b'IDAT',zlib.compress(raw))+chk(b'IEND',b''); open(sys.argv[2],'wb').write(data); open(sys.argv[3],'wb').write(data)" "$SZ" "$DIR/ic_launcher.png" "$DIR/ic_launcher_round.png"
+            fi
+          done
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v6
@@ -64,4 +76,3 @@ jobs:
           name: Pulse-App-APK
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
-
