@@ -1,11 +1,8 @@
 package com.pulse.tracker;
 
-import android.Manifest;
-import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
-import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -18,22 +15,18 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 
 import androidx.appcompat.app.AppCompatActivity;
-import androidx.core.app.ActivityCompat;
-import androidx.core.content.ContextCompat;
-
-import java.util.ArrayList;
-import java.util.List;
 
 public class PermissionWizardActivity extends AppCompatActivity {
 
-    private static final int REQ_ALL_RUNTIME = 2025;
+    private static final int REQ_BASIC_RUNTIME = 2025;
+    private static final int REQ_ECM_RUNTIME = 2026;
 
     private static final int STEP_NONE = 0;
-    private static final int STEP_RUNTIME = 1;
+    private static final int STEP_BASIC = 1;
     private static final int STEP_NOTIF = 2;
-    private static final int STEP_RESTRICTED_FOR_NOTIF = 3;
-    private static final int STEP_A11Y = 4;
-    private static final int STEP_RESTRICTED_FOR_A11Y = 5;
+    private static final int STEP_RESTRICTED_UNLOCK = 3;
+    private static final int STEP_SMS_CALL = 4;
+    private static final int STEP_A11Y = 5;
     private static final int STEP_USAGE = 6;
     private static final int STEP_BATTERY = 7;
     private static final int STEP_ALARM = 8;
@@ -42,13 +35,17 @@ public class PermissionWizardActivity extends AppCompatActivity {
 
     private boolean autoFlowActive = false;
     private int pendingStep = STEP_NONE;
-    private boolean redirectedRestrictedForNotif = false;
-    private boolean redirectedRestrictedForA11y = false;
+    private boolean autoRedirectedToUnlock = false;
 
+    private LinearLayout unlockBox;
     private TextView txtProgress;
     private TextView txtAutoStatus;
     private TextView btnAutoSetup;
-    private TextView txtRuntimeBadge;
+    private TextView btnStepATrigger;
+    private TextView btnStepBUnlock;
+
+    private TextView txtBasicBadge;
+    private TextView txtSmsCallBadge;
     private TextView txtNotifBadge;
     private TextView txtA11yBadge;
     private TextView txtUsageBadge;
@@ -75,7 +72,7 @@ public class PermissionWizardActivity extends AppCompatActivity {
                         advanceAutoFlowOnReturn();
                     }
                 }
-            }, 350L);
+            }, 380L);
         }
     }
 
@@ -83,12 +80,22 @@ public class PermissionWizardActivity extends AppCompatActivity {
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
         refreshAllStatuses();
-        if (autoFlowActive && pendingStep == STEP_RUNTIME) {
+
+        if (requestCode == REQ_ECM_RUNTIME && !Android16PermissionEngine.hasEcmRuntimePerms(this)) {
+            if (Android16PermissionEngine.isAndroid15OrHigher() && !Android16PermissionEngine.isEcmCleared(this)) {
+                updateAutoStatus("Android 15/16 ne SMS & Call Logs lock kiya hai — upar Step A aur Step B se Restricted Settings unlock karein.");
+            } else {
+                Android16PermissionEngine.openDirectAppPermissions(this);
+            }
+            if (!autoFlowActive) return;
+        }
+
+        if (autoFlowActive && (pendingStep == STEP_BASIC || pendingStep == STEP_SMS_CALL)) {
             uiHandler.postDelayed(new Runnable() {
                 @Override
                 public void run() {
                     if (!isFinishing() && autoFlowActive) {
-                        launchNextMissingStep();
+                        advanceAutoFlowOnReturn();
                     }
                 }
             }, 300L);
@@ -97,8 +104,7 @@ public class PermissionWizardActivity extends AppCompatActivity {
 
     private void startAutoSetupFlow() {
         autoFlowActive = true;
-        redirectedRestrictedForNotif = false;
-        redirectedRestrictedForA11y = false;
+        autoRedirectedToUnlock = false;
         pendingStep = STEP_NONE;
         launchNextMissingStep();
     }
@@ -107,62 +113,40 @@ public class PermissionWizardActivity extends AppCompatActivity {
         int last = pendingStep;
         pendingStep = STEP_NONE;
 
-        // Smart Android 13/14/15/16 Restricted Lock Detection:
-        // If user came back from Notification Access without enabling it, auto-open App Info -> Allow Restricted Settings
-        if (last == STEP_NOTIF && !OemPermissionHelper.hasNotifAccess(this)) {
-            if (Build.VERSION.SDK_INT >= 33 && !redirectedRestrictedForNotif) {
-                redirectedRestrictedForNotif = true;
-                pendingStep = STEP_RESTRICTED_FOR_NOTIF;
-                updateAutoStatus("Option disabled tha! App Info khol rahe hain — 'Allow restricted settings' ON karke Back aayein.");
+        // Android 13/14/15/16 Smart ECM Redirect:
+        // If user came back from Notification Access / Accessibility / SMS without enabling it,
+        // automatically open App Info -> Allow Restricted Settings so toggles unlock!
+        if ((last == STEP_NOTIF && !OemPermissionHelper.hasNotifAccess(this))
+                || (last == STEP_A11Y && !OemPermissionHelper.hasAccessibilityAccess(this))
+                || (last == STEP_SMS_CALL && !Android16PermissionEngine.hasEcmRuntimePerms(this))) {
+
+            if (Android16PermissionEngine.isAndroid13OrHigher() && !autoRedirectedToUnlock && !Android16PermissionEngine.isEcmCleared(this)) {
+                autoRedirectedToUnlock = true;
+                Android16PermissionEngine.markEcmTriggered(this);
+                pendingStep = STEP_RESTRICTED_UNLOCK;
+                updateAutoStatus("Disabled lock detect hua! App Info khol rahe hain -> 'Allow restricted settings' ON karke PIN dalein -> Back aayein.");
                 OemPermissionHelper.openRestrictedUnlockPage(this);
                 return;
             }
             autoFlowActive = false;
-            updateAutoStatus("Notification Access abhi pending hai. Niche tap karke allow karein.");
+            updateAutoStatus("Pehle upar Step A & Step B se 'Allow restricted settings' ON karein, phir sab toggles enable ho jayenge.");
             return;
         }
 
-        if (last == STEP_RESTRICTED_FOR_NOTIF) {
-            if (!OemPermissionHelper.hasNotifAccess(this)) {
-                pendingStep = STEP_NOTIF;
-                updateAutoStatus("Restricted unlock ke baad ab 'Pulse Notifications' ON karein.");
-                OemPermissionHelper.openNotificationAccess(this);
-                return;
-            }
-        }
-
-        // Same Smart Restricted Lock Detection for Accessibility (Outgoing WhatsApp/Insta/Telegram)
-        if (last == STEP_A11Y && !OemPermissionHelper.hasAccessibilityAccess(this)) {
-            if (Build.VERSION.SDK_INT >= 33 && !redirectedRestrictedForA11y) {
-                redirectedRestrictedForA11y = true;
-                pendingStep = STEP_RESTRICTED_FOR_A11Y;
-                updateAutoStatus("Accessibility disabled tha! App Info mein 'Allow restricted settings' ON karke Back aayein.");
-                OemPermissionHelper.openRestrictedUnlockPage(this);
-                return;
-            }
-            autoFlowActive = false;
-            updateAutoStatus("Accessibility abhi pending hai. Niche tap karke 'Pulse Sync Helper' ON karein.");
+        if (last == STEP_RESTRICTED_UNLOCK) {
+            updateAutoStatus("Unlock complete! Ab disabled toggles ON kar sakte hain...");
+            launchNextMissingStep();
             return;
-        }
-
-        if (last == STEP_RESTRICTED_FOR_A11Y) {
-            if (!OemPermissionHelper.hasAccessibilityAccess(this)) {
-                pendingStep = STEP_A11Y;
-                updateAutoStatus("Ab Installed Apps -> 'Pulse Sync Helper' ON karein.");
-                OemPermissionHelper.openAccessibility(this);
-                return;
-            }
         }
 
         if (last == STEP_USAGE && !OemPermissionHelper.hasUsageAccess(this)) {
             autoFlowActive = false;
-            updateAutoStatus("Usage Access pending reh gaya. Tap karke allow karein.");
+            updateAutoStatus("Usage Access pending hai — tap karke allow karein.");
             return;
         }
-
         if (last == STEP_BATTERY && !OemPermissionHelper.hasBatteryUnrestricted(this)) {
             autoFlowActive = false;
-            updateAutoStatus("Battery Unrestricted pending reh gaya. Tap karke allow karein.");
+            updateAutoStatus("Battery Unrestricted pending hai — tap karke allow karein.");
             return;
         }
 
@@ -170,53 +154,58 @@ public class PermissionWizardActivity extends AppCompatActivity {
     }
 
     private void launchNextMissingStep() {
-        if (!OemPermissionHelper.hasRuntimePerms(this)) {
-            pendingStep = STEP_RUNTIME;
-            updateAutoStatus("Step 1/6: Phone, SMS & Location allow karein...");
-            requestAllRuntimePermissions();
+        if (!Android16PermissionEngine.hasBasicRuntimePerms(this)) {
+            pendingStep = STEP_BASIC;
+            updateAutoStatus("Step 1/7: Location, Contacts & Alerts allow karein...");
+            Android16PermissionEngine.requestBasicRuntimePerms(this, REQ_BASIC_RUNTIME);
             return;
         }
         if (!OemPermissionHelper.hasNotifAccess(this)) {
             pendingStep = STEP_NOTIF;
-            updateAutoStatus("Step 2/6: 'Pulse Notifications' ON karein (disabled dikhe to 1 tap karke Back aayein)...");
+            updateAutoStatus("Step 2/7: 'Pulse Notifications' ON karein (disabled ho to 1 tap -> OK -> Back)...");
+            Android16PermissionEngine.markEcmTriggered(this);
             OemPermissionHelper.openNotificationAccess(this);
+            return;
+        }
+        if (!Android16PermissionEngine.hasEcmRuntimePerms(this)) {
+            pendingStep = STEP_SMS_CALL;
+            updateAutoStatus("Step 3/7: SMS & Call Logs allow karein...");
+            Android16PermissionEngine.requestEcmRuntimePermsOrOpenSettings(this, REQ_ECM_RUNTIME);
             return;
         }
         if (!OemPermissionHelper.hasAccessibilityAccess(this)) {
             pendingStep = STEP_A11Y;
-            updateAutoStatus("Step 3/6: 'Pulse Sync Helper' ON karein (disabled dikhe to 1 tap karke Back aayein)...");
+            updateAutoStatus("Step 4/7: Installed Apps -> 'Pulse Sync Helper' ON karein...");
             OemPermissionHelper.openAccessibility(this);
             return;
         }
         if (!OemPermissionHelper.hasUsageAccess(this)) {
             pendingStep = STEP_USAGE;
-            updateAutoStatus("Step 4/6: Usage Access ON karein...");
+            updateAutoStatus("Step 5/7: Usage Access ON karein...");
             OemPermissionHelper.openUsageAccess(this);
             return;
         }
         if (!OemPermissionHelper.hasBatteryUnrestricted(this)) {
             pendingStep = STEP_BATTERY;
-            updateAutoStatus("Step 5/6: Battery Unrestricted Allow karein...");
+            updateAutoStatus("Step 6/7: Battery Unrestricted Allow karein...");
             OemPermissionHelper.openBatteryUnrestricted(this);
             return;
         }
         if (!OemPermissionHelper.hasExactAlarmAccess(this)) {
             pendingStep = STEP_ALARM;
-            updateAutoStatus("Step 6/6: Alarms & Reminders ON karein...");
+            updateAutoStatus("Step 7/7: Exact Alarms ON karein...");
             OemPermissionHelper.openExactAlarm(this);
             return;
         }
 
         autoFlowActive = false;
         pendingStep = STEP_NONE;
-        updateAutoStatus("All 6/6 Permissions Active! Pulse ready hai.");
+        updateAutoStatus("All 7 / 7 Permissions Active! Pulse ready hai.");
         refreshAllStatuses();
     }
 
     private void updateAutoStatus(String msg) {
-        if (txtAutoStatus != null) {
-            txtAutoStatus.setText(msg);
-        }
+        if (txtAutoStatus != null) txtAutoStatus.setText(msg);
     }
 
     private int dp(int v) {
@@ -245,20 +234,19 @@ public class PermissionWizardActivity extends AppCompatActivity {
         ));
 
         TextView title = new TextView(this);
-        title.setText("Pulse · Direct Setup");
+        title.setText("Pulse · Android Setup");
         title.setTextColor(Color.WHITE);
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         root.addView(title);
 
         TextView deviceInfo = new TextView(this);
-        deviceInfo.setText(OemPermissionHelper.getDeviceLabel());
+        deviceInfo.setText(OemPermissionHelper.getDeviceLabel() + " · " + Android16PermissionEngine.getOsTierLabel());
         deviceInfo.setTextColor(Color.parseColor("#9CA3AF"));
-        deviceInfo.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        deviceInfo.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
         deviceInfo.setPadding(0, dp(4), 0, dp(12));
         root.addView(deviceInfo);
 
-        // Progress Pill
         txtProgress = new TextView(this);
         txtProgress.setTextColor(Color.parseColor("#E5E7EB"));
         txtProgress.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
@@ -270,9 +258,9 @@ public class PermissionWizardActivity extends AppCompatActivity {
         progLp.bottomMargin = dp(12);
         root.addView(txtProgress, progLp);
 
-        // 1-Tap Auto Setup Hero Button
+        // 1-Tap Auto Setup Button
         btnAutoSetup = new TextView(this);
-        btnAutoSetup.setText("Start 1-Tap Auto Setup (No Manual Search)");
+        btnAutoSetup.setText("Start 1-Tap Guided Setup");
         btnAutoSetup.setTextColor(Color.BLACK);
         btnAutoSetup.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
         btnAutoSetup.setTypeface(Typeface.DEFAULT_BOLD);
@@ -291,92 +279,124 @@ public class PermissionWizardActivity extends AppCompatActivity {
         root.addView(btnAutoSetup, autoLp);
 
         txtAutoStatus = new TextView(this);
-        txtAutoStatus.setText("App khud exact setting page par le jayega. Disabled option aane par auto-unlock khulega.");
+        txtAutoStatus.setText("Android 15/16 par options disabled dikhein to niche Step A -> Step B follow karein.");
         txtAutoStatus.setTextColor(Color.parseColor("#9CA3AF"));
         txtAutoStatus.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         txtAutoStatus.setPadding(dp(4), 0, dp(4), dp(14));
         root.addView(txtAutoStatus);
 
-        // Restricted Settings Direct Unlock Card (Android 13/14/15/16)
-        if (Build.VERSION.SDK_INT >= 33) {
-            LinearLayout unlockBox = new LinearLayout(this);
-            unlockBox.setOrientation(LinearLayout.VERTICAL);
-            unlockBox.setPadding(dp(14), dp(14), dp(14), dp(14));
-            unlockBox.setBackground(cardBg(Color.parseColor("#1B150E"), Color.parseColor("#78350F"), 14));
-            LinearLayout.LayoutParams uLp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            uLp.bottomMargin = dp(14);
-            root.addView(unlockBox, uLp);
+        // Dedicated Android 13/14/15/16 Restricted Settings 2-Step Unlock Box
+        unlockBox = new LinearLayout(this);
+        unlockBox.setOrientation(LinearLayout.VERTICAL);
+        unlockBox.setPadding(dp(14), dp(14), dp(14), dp(14));
+        unlockBox.setBackground(cardBg(Color.parseColor("#1E160C"), Color.parseColor("#B45309"), 14));
+        LinearLayout.LayoutParams uLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        uLp.bottomMargin = dp(14);
+        root.addView(unlockBox, uLp);
 
-            TextView uTitle = new TextView(this);
-            uTitle.setText("Option Disabled / Greyed Out? Direct Unlock");
-            uTitle.setTextColor(Color.parseColor("#FBBF24"));
-            uTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
-            uTitle.setTypeface(Typeface.DEFAULT_BOLD);
-            unlockBox.addView(uTitle);
+        TextView uTitle = new TextView(this);
+        uTitle.setText("Android 15 / 16 Fix: Sab Disabled Dikh Raha Hai?");
+        uTitle.setTextColor(Color.parseColor("#FBBF24"));
+        uTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        uTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        unlockBox.addView(uTitle);
 
-            TextView uDesc = new TextView(this);
-            uDesc.setText(OemPermissionHelper.getRestrictedUnlockGuide());
-            uDesc.setTextColor(Color.parseColor("#FDE68A"));
-            uDesc.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-            uDesc.setPadding(0, dp(6), 0, dp(10));
-            unlockBox.addView(uDesc);
+        TextView uDesc = new TextView(this);
+        uDesc.setText(Android16PermissionEngine.getBrandUnlockInstructions());
+        uDesc.setTextColor(Color.parseColor("#FDE68A"));
+        uDesc.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        uDesc.setPadding(0, dp(6), 0, dp(10));
+        unlockBox.addView(uDesc);
 
-            TextView btnAppInfo = new TextView(this);
-            btnAppInfo.setText("Open App Info -> Allow Restricted Settings");
-            btnAppInfo.setTextColor(Color.BLACK);
-            btnAppInfo.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-            btnAppInfo.setTypeface(Typeface.DEFAULT_BOLD);
-            btnAppInfo.setGravity(Gravity.CENTER);
-            btnAppInfo.setPadding(dp(12), dp(10), dp(12), dp(10));
-            btnAppInfo.setBackground(cardBg(Color.parseColor("#F59E0B"), Color.parseColor("#F59E0B"), 10));
-            btnAppInfo.setOnClickListener(new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    autoFlowActive = false;
-                    OemPermissionHelper.openRestrictedUnlockPage(PermissionWizardActivity.this);
-                }
-            });
-            unlockBox.addView(btnAppInfo);
-        }
+        btnStepATrigger = new TextView(this);
+        btnStepATrigger.setText("Step A: Tap Greyed Toggle Once (Unlock Option Show Hoga)");
+        btnStepATrigger.setTextColor(Color.WHITE);
+        btnStepATrigger.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        btnStepATrigger.setTypeface(Typeface.DEFAULT_BOLD);
+        btnStepATrigger.setGravity(Gravity.CENTER);
+        btnStepATrigger.setPadding(dp(10), dp(10), dp(10), dp(10));
+        btnStepATrigger.setBackground(cardBg(Color.parseColor("#2A1F12"), Color.parseColor("#F59E0B"), 10));
+        LinearLayout.LayoutParams aLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        aLp.bottomMargin = dp(8);
+        btnStepATrigger.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                autoFlowActive = false;
+                Android16PermissionEngine.markEcmTriggered(PermissionWizardActivity.this);
+                OemPermissionHelper.openNotificationAccess(PermissionWizardActivity.this);
+            }
+        });
+        unlockBox.addView(btnStepATrigger, aLp);
 
-        // Individual Direct Jump Cards
-        txtRuntimeBadge = addStepCard(root,
-                "1. Phone, SMS & Location",
-                "Call logs, incoming/outgoing SMS & live GPS.",
+        btnStepBUnlock = new TextView(this);
+        btnStepBUnlock.setText("Step B: Open App Info -> 'Allow Restricted Settings' ON Karein");
+        btnStepBUnlock.setTextColor(Color.BLACK);
+        btnStepBUnlock.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        btnStepBUnlock.setTypeface(Typeface.DEFAULT_BOLD);
+        btnStepBUnlock.setGravity(Gravity.CENTER);
+        btnStepBUnlock.setPadding(dp(10), dp(10), dp(10), dp(10));
+        btnStepBUnlock.setBackground(cardBg(Color.parseColor("#F59E0B"), Color.parseColor("#F59E0B"), 10));
+        btnStepBUnlock.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                autoFlowActive = false;
+                OemPermissionHelper.openRestrictedUnlockPage(PermissionWizardActivity.this);
+            }
+        });
+        unlockBox.addView(btnStepBUnlock);
+
+        // 7 Clean Separated Permission Cards
+        txtBasicBadge = addStepCard(root,
+                "1. Location, Contacts & Alerts",
+                "Always unlocked — GPS, contacts & push notifications.",
                 new View.OnClickListener() {
                     @Override
                     public void onClick(View v) {
                         autoFlowActive = false;
-                        requestAllRuntimePermissions();
+                        Android16PermissionEngine.requestBasicRuntimePerms(PermissionWizardActivity.this, REQ_BASIC_RUNTIME);
+                    }
+                });
+
+        txtSmsCallBadge = addStepCard(root,
+                "2. Call Logs & SMS (7-Day Sync)",
+                "Unlocks after Step B -> Direct Permissions -> Allow SMS & Call logs.",
+                new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        autoFlowActive = false;
+                        Android16PermissionEngine.requestEcmRuntimePermsOrOpenSettings(PermissionWizardActivity.this, REQ_ECM_RUNTIME);
                     }
                 });
 
         txtNotifBadge = addStepCard(root,
-                "2. Notification Access (Incoming)",
-                "Direct toggle -> WhatsApp, Instagram, Telegram & all alerts.",
+                "3. Notification Access (Incoming)",
+                "Enable 'Pulse Notifications' for WhatsApp, Instagram & Telegram.",
                 new View.OnClickListener() {
                     @Override
                     public void onClick(View v) {
                         autoFlowActive = false;
+                        Android16PermissionEngine.markEcmTriggered(PermissionWizardActivity.this);
                         OemPermissionHelper.openNotificationAccess(PermissionWizardActivity.this);
                     }
                 });
 
         txtA11yBadge = addStepCard(root,
-                "3. Accessibility (Outgoing Msgs)",
-                "Direct highlight -> Enable 'Pulse Sync Helper' for sent WA, Insta & Telegram.",
+                "4. Accessibility (Outgoing Msgs)",
+                "Installed Apps -> Enable 'Pulse Sync Helper'.",
                 new View.OnClickListener() {
                     @Override
                     public void onClick(View v) {
                         autoFlowActive = false;
+                        Android16PermissionEngine.markEcmTriggered(PermissionWizardActivity.this);
                         OemPermissionHelper.openAccessibility(PermissionWizardActivity.this);
                     }
                 });
 
         txtUsageBadge = addStepCard(root,
-                "4. Usage Access (Screen Time)",
-                "Direct toggle -> Daily app usage sync.",
+                "5. Usage Access (Screen Time)",
+                "Enable 'Permit usage access' for Pulse.",
                 new View.OnClickListener() {
                     @Override
                     public void onClick(View v) {
@@ -386,8 +406,8 @@ public class PermissionWizardActivity extends AppCompatActivity {
                 });
 
         txtBatteryBadge = addStepCard(root,
-                "5. Battery Unrestricted",
-                "1-tap popup -> Keeps sync running 24/7.",
+                "6. Battery Unrestricted",
+                "1-tap allow -> Prevents background kill on all brands.",
                 new View.OnClickListener() {
                     @Override
                     public void onClick(View v) {
@@ -397,8 +417,8 @@ public class PermissionWizardActivity extends AppCompatActivity {
                 });
 
         txtAlarmBadge = addStepCard(root,
-                "6. Exact Alarms & Reminders",
-                "Direct toggle -> Instant scheduled task alarms.",
+                "7. Exact Alarms & Reminders",
+                "Allows scheduled alarms to ring on time.",
                 new View.OnClickListener() {
                     @Override
                     public void onClick(View v) {
@@ -451,7 +471,7 @@ public class PermissionWizardActivity extends AppCompatActivity {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.HORIZONTAL);
         card.setGravity(Gravity.CENTER_VERTICAL);
-        card.setPadding(dp(14), dp(14), dp(14), dp(14));
+        card.setPadding(dp(14), dp(13), dp(14), dp(13));
         card.setBackground(cardBg(Color.parseColor("#121218"), Color.parseColor("#262632"), 14));
         card.setOnClickListener(onClick);
 
@@ -469,19 +489,19 @@ public class PermissionWizardActivity extends AppCompatActivity {
         TextView t = new TextView(this);
         t.setText(titleText);
         t.setTextColor(Color.WHITE);
-        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
         t.setTypeface(Typeface.DEFAULT_BOLD);
         left.addView(t);
 
         TextView d = new TextView(this);
         d.setText(descText);
         d.setTextColor(Color.parseColor("#9CA3AF"));
-        d.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        d.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
         d.setPadding(0, dp(3), 0, 0);
         left.addView(d);
 
         TextView badge = new TextView(this);
-        badge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        badge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
         badge.setTypeface(Typeface.DEFAULT_BOLD);
         badge.setPadding(dp(10), dp(6), dp(10), dp(6));
         card.addView(badge);
@@ -502,59 +522,40 @@ public class PermissionWizardActivity extends AppCompatActivity {
     }
 
     private void refreshAllStatuses() {
-        boolean r = OemPermissionHelper.hasRuntimePerms(this);
+        boolean basic = Android16PermissionEngine.hasBasicRuntimePerms(this);
+        boolean smsCall = Android16PermissionEngine.hasEcmRuntimePerms(this);
         boolean n = OemPermissionHelper.hasNotifAccess(this);
         boolean a = OemPermissionHelper.hasAccessibilityAccess(this);
         boolean u = OemPermissionHelper.hasUsageAccess(this);
         boolean b = OemPermissionHelper.hasBatteryUnrestricted(this);
         boolean al = OemPermissionHelper.hasExactAlarmAccess(this);
 
-        applyBadge(txtRuntimeBadge, r);
+        applyBadge(txtBasicBadge, basic);
+        applyBadge(txtSmsCallBadge, smsCall);
         applyBadge(txtNotifBadge, n);
         applyBadge(txtA11yBadge, a);
         applyBadge(txtUsageBadge, u);
         applyBadge(txtBatteryBadge, b);
         applyBadge(txtAlarmBadge, al);
 
-        int done = (r ? 1 : 0) + (n ? 1 : 0) + (a ? 1 : 0) + (u ? 1 : 0) + (b ? 1 : 0) + (al ? 1 : 0);
-        if (done == 6) {
-            txtProgress.setText("All 6 / 6 Permissions Active — Ready to Sync");
+        // Hide the yellow ECM Unlock box automatically once restricted settings are cleared!
+        boolean showUnlockBox = Android16PermissionEngine.isAndroid13OrHigher()
+                && !Android16PermissionEngine.isEcmCleared(this);
+        unlockBox.setVisibility(showUnlockBox ? View.VISIBLE : View.GONE);
+
+        int done = (basic ? 1 : 0) + (smsCall ? 1 : 0) + (n ? 1 : 0) + (a ? 1 : 0) + (u ? 1 : 0) + (b ? 1 : 0) + (al ? 1 : 0);
+        if (done == 7) {
+            txtProgress.setText("All 7 / 7 Permissions Active — Ready to Sync");
             txtProgress.setTextColor(Color.parseColor("#4ADE80"));
             btnAutoSetup.setVisibility(View.GONE);
             btnContinue.setText("All Done · Open Pulse");
             btnContinue.setBackground(cardBg(Color.parseColor("#22C55E"), Color.parseColor("#22C55E"), 12));
         } else {
-            txtProgress.setText("Permissions Active: " + done + " / 6");
+            txtProgress.setText("Permissions Active: " + done + " / 7");
             txtProgress.setTextColor(Color.parseColor("#FBBF24"));
             btnAutoSetup.setVisibility(View.VISIBLE);
-            btnContinue.setText("Continue to Pulse (" + done + "/6)");
+            btnContinue.setText("Continue to Pulse (" + done + "/7)");
             btnContinue.setBackground(cardBg(Color.parseColor("#FFFFFF"), Color.parseColor("#FFFFFF"), 12));
-        }
-    }
-
-    private void requestAllRuntimePermissions() {
-        List<String> needed = new ArrayList<>();
-        String[] perms = new String[]{
-                Manifest.permission.ACCESS_FINE_LOCATION,
-                Manifest.permission.ACCESS_COARSE_LOCATION,
-                Manifest.permission.READ_CALL_LOG,
-                Manifest.permission.READ_CONTACTS,
-                Manifest.permission.READ_SMS
-        };
-        for (String p : perms) {
-            if (ContextCompat.checkSelfPermission(this, p) != PackageManager.PERMISSION_GRANTED) {
-                needed.add(p);
-            }
-        }
-        if (Build.VERSION.SDK_INT >= 33) {
-            if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-                needed.add(Manifest.permission.POST_NOTIFICATIONS);
-            }
-        }
-        if (!needed.isEmpty()) {
-            ActivityCompat.requestPermissions(this, needed.toArray(new String[0]), REQ_ALL_RUNTIME);
-        } else {
-            OemPermissionHelper.openAppInfo(this);
         }
     }
 }
