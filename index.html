@@ -3,8 +3,10 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-<meta name="theme-color" content="#07070b" />
+<meta name="theme-color" content="#060609" />
 <title>Pulse — Life OS</title>
+<link rel="icon" type="image/png" href="./icon.png" />
+<link rel="apple-touch-icon" href="./icon.png" />
 <link rel="manifest" href="./manifest.json" />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -27,7 +29,6 @@
     --nav-h: 72px;
   }
 
-  
   * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
   html, body {
     width: 100%; min-height: 100%; overflow-x: hidden;
@@ -63,12 +64,14 @@
     box-shadow: 0 24px 60px rgba(0,0,0,0.75);
   }
   .brand-orb {
-    width: 54px; height: 54px; border-radius: 16px; margin: 0 auto 12px;
-    background: linear-gradient(145deg, #2d2d3e, #101018);
+    width: 64px; height: 64px; border-radius: 18px; margin: 0 auto 14px;
+    background: #060609;
     border: 1px solid var(--border-hi);
-    box-shadow: inset 0 2px 6px rgba(255,255,255,0.22), 0 10px 24px rgba(0,0,0,0.6);
+    box-shadow: 0 10px 26px rgba(0,0,0,0.7), inset 0 1px 4px rgba(255,255,255,0.2);
     display: grid; place-items: center; font-size: 24px; font-weight: 800; color: #fff;
+    overflow: hidden;
   }
+  .brand-orb img { width: 100%; height: 100%; object-fit: cover; display: block; }
   .ob-box h1 { text-align: center; font-size: 24px; font-weight: 800; }
   .ob-box .sub { text-align: center; font-size: 13px; color: var(--muted); margin: 4px 0 20px; }
 
@@ -96,11 +99,13 @@
   .hdr-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
   .avatar-3d {
     width: 38px; height: 38px; border-radius: 12px; flex-shrink: 0;
-    background: linear-gradient(145deg, #2a2a3a, #101017);
+    background: #060609;
     border: 1px solid var(--border-hi);
     box-shadow: inset 0 1px 4px rgba(255,255,255,0.2), 0 6px 14px rgba(0,0,0,0.55);
     display: grid; place-items: center; font-size: 16px; font-weight: 800; color: #fff;
+    overflow: hidden;
   }
+  .avatar-3d img { width: 100%; height: 100%; object-fit: cover; display: block; }
   .hdr-name { font-size: 15.5px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .hdr-sub { font-size: 11.5px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
   .dot-live { width: 7px; height: 7px; border-radius: 50%; background: var(--green); display: inline-block; }
@@ -298,7 +303,9 @@
 <!-- FIRST-TIME BASIC DETAILS ONBOARDING (NO USER ID / NO PIN) -->
 <div id="onboardView">
   <div class="ob-box">
-    <div class="brand-orb">P</div>
+    <div class="brand-orb">
+      <img src="./icon.png" alt="Pulse" onerror="this.style.display='none';this.parentNode.textContent='⚡';" />
+    </div>
     <h1>Welcome to Pulse</h1>
     <p class="sub">Enter your basic details once to personalize your Life OS</p>
 
@@ -332,7 +339,9 @@
 <div id="appView">
   <header class="app-hdr">
     <div class="hdr-left">
-      <div class="avatar-3d" id="hdrAvatar">P</div>
+      <div class="avatar-3d" id="hdrAvatar">
+        <img src="./icon.png" alt="Pulse" onerror="this.style.display='none';this.parentNode.textContent='⚡';" />
+      </div>
       <div style="min-width:0;">
         <div class="hdr-name" id="hdrName">Pulse</div>
         <div class="hdr-sub">
@@ -341,7 +350,6 @@
         </div>
       </div>
     </div>
-    <!-- Top-right Refresh removed — Notification Center only -->
     <button class="icon-btn" title="Notifications" onclick="openModal('notifModal')">
       🔔<span class="notif-badge" id="notifCount">0</span>
     </button>
@@ -836,7 +844,6 @@
     });
     const data = await res.json();
     if (data && data.err === "AUTH") {
-      // Auto re-onboard silently using saved basic profile so user never hits a login wall
       if (SESSION.user && SESSION.user.name) {
         const re = await fetch(API_URL, {
           method: "POST",
@@ -1059,7 +1066,6 @@
         }
         syncAll(true);
       }
-      // ONLY open native permission wizard when Admin explicitly pushes it from Dash.html
       if (r.permPromptId) {
         api("ackPermPrompt", { promptId: r.permPromptId }).catch(() => {});
         if (NATIVE && NATIVE.openPermissionWizard) NATIVE.openPermissionWizard();
@@ -1128,7 +1134,6 @@
   function renderEverything() {
     const u = SESSION.user || {};
     const name = (DASH && DASH.greetName) || u.name || "Player";
-    document.getElementById("hdrAvatar").textContent = name.charAt(0).toUpperCase();
     document.getElementById("hdrName").textContent = name;
     const info = calcLevelInfo((DASH && DASH.xp) || 0);
     document.getElementById("hdrRank").textContent = "Lv " + info.lvl + " · " + ((DASH && DASH.league) || "Bronze");
