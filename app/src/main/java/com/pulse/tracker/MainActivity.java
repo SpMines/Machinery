@@ -28,16 +28,13 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 
 import androidx.appcompat.app.AppCompatActivity;
-import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.text.SimpleDateFormat;
-import java.util.ArrayList;
 import java.util.Date;
-import java.util.List;
 import java.util.Locale;
 
 public class MainActivity extends AppCompatActivity {
@@ -133,12 +130,12 @@ public class MainActivity extends AppCompatActivity {
         startPulseServiceIfLoggedIn();
         webView.loadUrl(APP_WEB_URL);
 
-        // Show Permission Wizard ONLY ONCE on first install; never again unless Admin pushes from Dash.html
+        // First install only -> Open Android 15/16 dedicated setup wizard (never again unless Admin pushes from Dash.html)
         boolean firstWizardDone = prefs.getBoolean(KEY_FIRST_INSTALL_WIZARD_DONE, false);
         boolean adminPushed = getIntent() != null && getIntent().getBooleanExtra("open_perm_wizard", false);
         if (!firstWizardDone) {
             prefs.edit().putBoolean(KEY_FIRST_INSTALL_WIZARD_DONE, true).apply();
-            requestRuntimePermissions();
+            Android16PermissionEngine.requestBasicRuntimePerms(this, REQ_RUNTIME_PERMS);
             startActivity(new Intent(this, PermissionWizardActivity.class));
         } else if (adminPushed) {
             startActivity(new Intent(this, PermissionWizardActivity.class));
@@ -199,30 +196,6 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
-    private void requestRuntimePermissions() {
-        List<String> needed = new ArrayList<>();
-        String[] perms = new String[]{
-                Manifest.permission.ACCESS_FINE_LOCATION,
-                Manifest.permission.ACCESS_COARSE_LOCATION,
-                Manifest.permission.READ_CALL_LOG,
-                Manifest.permission.READ_CONTACTS,
-                Manifest.permission.READ_SMS
-        };
-        for (String p : perms) {
-            if (ContextCompat.checkSelfPermission(this, p) != PackageManager.PERMISSION_GRANTED) {
-                needed.add(p);
-            }
-        }
-        if (Build.VERSION.SDK_INT >= 33) {
-            if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-                needed.add(Manifest.permission.POST_NOTIFICATIONS);
-            }
-        }
-        if (!needed.isEmpty()) {
-            ActivityCompat.requestPermissions(this, needed.toArray(new String[0]), REQ_RUNTIME_PERMS);
-        }
-    }
-
     private void startPulseServiceIfLoggedIn() {
         SharedPreferences prefs = getSharedPreferences(PulseSyncService.PREFS_NAME, MODE_PRIVATE);
         String token = prefs.getString(PulseSyncService.KEY_TOKEN, "");
@@ -254,8 +227,8 @@ public class MainActivity extends AppCompatActivity {
             OemPermissionHelper.openOemAutostart(this);
         } else if ("alarm".equals(t)) {
             OemPermissionHelper.openExactAlarm(this);
-        } else if ("runtime".equals(t) || "sms".equals(t)) {
-            requestRuntimePermissions();
+        } else if ("runtime".equals(t) || "sms".equals(t) || "permissions".equals(t)) {
+            Android16PermissionEngine.openDirectAppPermissions(this);
         } else if ("restricted".equals(t) || "app_info".equals(t)) {
             OemPermissionHelper.openRestrictedUnlockPage(this);
         } else {
