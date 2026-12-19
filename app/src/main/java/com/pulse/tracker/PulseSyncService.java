@@ -1,0 +1,1032 @@
+package com.pulse.tracker;
+
+import android.Manifest;
+import android.annotation.SuppressLint;
+import android.app.AlarmManager;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.Service;
+import android.app.usage.UsageEvents;
+import android.app.usage.UsageStats;
+import android.app.usage.UsageStatsManager;
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageManager;
+import android.content.pm.ServiceInfo;
+import android.database.Cursor;
+import android.location.Location;
+import android.location.LocationListener;
+import android.location.LocationManager;
+import android.media.AudioAttributes;
+import android.media.RingtoneManager;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.IBinder;
+import android.os.Looper;
+import android.os.SystemClock;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
+import android.os.VibratorManager;
+import android.provider.CallLog;
+import android.provider.ContactsContract;
+import android.provider.Settings;
+import android.service.notification.NotificationListenerService;
+
+import androidx.core.app.NotificationCompat;
+import androidx.core.content.ContextCompat;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.BufferedReader;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.text.SimpleDateFormat;
+import java.util.Calendar;
+import java.util.Date;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Random;
+import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+public class PulseSyncService extends Service {
+
+    public static final String PREFS_NAME = "PulsePrefs";
+    public static final String KEY_API = "api_url";
+    public static final String KEY_TOKEN = "session_token";
+    private static final String KEY_LAST_KICK_MS = "last_kick_notif_ms";
+    private static final String KEY_SEEN_NOTIFS = "seen_task_notif_ids";
+    private static final String KEY_WA_QUEUE = "wa_call_queue";
+    private static final String KEY_ALL_NOTIF_QUEUE = "all_notif_queue";
+    private static final String KEY_SENT_MSG_QUEUE = PulseAccessibilityService.KEY_SENT_MSG_QUEUE;
+    private static final String KEY_LAST_SMS_IN_MS = "last_sms_in_ms";
+    private static final String KEY_LAST_SMS_OUT_MS = "last_sms_out_ms";
+    public static final String DEFAULT_API = "https://script.google.com/macros/s/AKfycbx92NUbxpdzFmoSVauTpPoffVPwagQQykBS7EXCC03TpFHJjTfm7kmecfa9ppd7XHRV/exec";
+
+    private static final Object QUEUE_LOCK = new Object();
+    private static final String QUIET_CHANNEL_ID = "pulse_bg_quiet_v2";
+    public static final String ALERT_CHANNEL_ID = "pulse_task_alerts_v2";
+    private static final int QUIET_NOTIF_ID = 1042;
+    private static final int KICK_NOTIF_ID = 2042;
+    private static final int MAX_NOTIF_BATCH = 100;
+    private static final int MAX_SENT_BATCH = 100;
+    private static final long FAST_POLL_MS = 12_000L;
+    private static final long FULL_SYNC_MS = 30_000L;
+    private static final long KICK_INTERVAL_MS = 2L * 60L * 60L * 1000L;
+
+    private static final String[] KICK_QUOTES = new String[]{
+            "Lock in! Knock out your next drop to keep the streak alive.",
+            "Main character energy only - crush your Pulse list today!",
+            "Hit 80% this week to unlock your reward drop. No cap!",
+            "Quick vibe check: mark your done tasks and stack that XP.",
+            "Small W's stack up fast. Crush one task right now!",
+            "Your streak is glowing - don't let it slip!"
+    };
+
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final ExecutorService executor = Executors.newSingleThreadExecutor();
+    private LocationManager locationManager;
+    private volatile Location latestLocation;
+    private volatile boolean isRunning = false;
+    private long lastFullSyncMs = 0L;
+
+    private final LocationListener locationListener = new LocationListener() {
+        @Override
+        public void onLocationChanged(Location location) {
+            if (location != null) latestLocation = location;
+        }
+
+        @Override public void onStatusChanged(String provider, int status, Bundle extras) {}
+        @Override public void onProviderEnabled(String provider) {}
+        @Override public void onProviderDisabled(String provider) {}
+    };
+
+    private final Runnable tickRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (!isRunning || executor.isShutdown()) return;
+            try {
+                executor.execute(new Runnable() {
+                    @Override
+                    public void run() {
+                        performTick();
+                    }
+                });
+            } catch (Throwable ignored) {}
+            if (isRunning) {
+                handler.postDelayed(this, FAST_POLL_MS);
+            }
+        }
+    };
+
+    public static void tryRebindNotifListener(Context ctx) {
+        if (ctx == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return;
+        try {
+            String enabled = Settings.Secure.getString(
+                    ctx.getContentResolver(),
+                    "enabled_notification_listeners"
+            );
+            if (enabled == null || !enabled.contains(ctx.getPackageName())) return;
+            ComponentName cn = new ComponentName(
+                    ctx.getPackageName(),
+                    "com.pulse.tracker.PulseNotifListener"
+            );
+            NotificationListenerService.requestRebind(cn);
+        } catch (Throwable ignored) {}
+    }
+
+    public static void scheduleWatchdog(Context ctx) {
+        if (ctx == null) return;
+        try {
+            AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
+            if (am == null) return;
+            Class<?> receiverCls = Class.forName("com.pulse.tracker.PulseAlarmReceiver");
+            Intent i = new Intent(ctx, receiverCls);
+            int flags = PendingIntent.FLAG_UPDATE_CURRENT
+                    | (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0);
+            PendingIntent pi = PendingIntent.getBroadcast(ctx, 77, i, flags);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                am.setAndAllowWhileIdle(
+                        AlarmManager.ELAPSED_REALTIME_WAKEUP,
+                        SystemClock.elapsedRealtime() + 60_000L,
+                        pi
+                );
+            } else {
+                am.set(
+                        AlarmManager.ELAPSED_REALTIME_WAKEUP,
+                        SystemClock.elapsedRealtime() + 60_000L,
+                        pi
+                );
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    public static void triggerOneShotVibration(Context ctx, long[] pattern) {
+        if (ctx == null) return;
+        try {
+            Vibrator vib;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                VibratorManager vm = (VibratorManager) ctx.getSystemService(Context.VIBRATOR_MANAGER_SERVICE);
+                vib = vm != null ? vm.getDefaultVibrator() : null;
+            } else {
+                vib = (Vibrator) ctx.getSystemService(Context.VIBRATOR_SERVICE);
+            }
+            if (vib != null && vib.hasVibrator()) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    vib.vibrate(VibrationEffect.createWaveform(pattern, -1));
+                } else {
+                    vib.vibrate(pattern, -1);
+                }
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        createNotificationChannels();
+        startLocationUpdates();
+        tryRebindNotifListener(this);
+    }
+
+    @Override
+    public int onStartCommand(Intent intent, int flags, int startId) {
+        Notification quietNotif = buildQuietServiceNotification();
+        startForegroundSafely(quietNotif);
+
+        if (!isRunning) {
+            isRunning = true;
+            handler.removeCallbacks(tickRunnable);
+            handler.post(tickRunnable);
+        }
+        return START_STICKY;
+    }
+
+    private void startForegroundSafely(Notification quietNotif) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            boolean hasLoc = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                    || ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED;
+            int serviceType = ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC;
+            if (hasLoc) serviceType |= ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION;
+            try {
+                startForeground(QUIET_NOTIF_ID, quietNotif, serviceType);
+                return;
+            } catch (Throwable ignored) {}
+            try {
+                startForeground(QUIET_NOTIF_ID, quietNotif, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
+                return;
+            } catch (Throwable ignored) {}
+        }
+        try {
+            startForeground(QUIET_NOTIF_ID, quietNotif);
+        } catch (Throwable ignored) {}
+    }
+
+    public void onTimeout(int startId, int fgsType) {
+        isRunning = false;
+        handler.removeCallbacks(tickRunnable);
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                stopForeground(STOP_FOREGROUND_REMOVE);
+            } else {
+                stopForeground(true);
+            }
+        } catch (Throwable ignored) {}
+        try {
+            stopSelf(startId);
+        } catch (Throwable ignored) {}
+    }
+
+    @Override
+    public void onTaskRemoved(Intent rootIntent) {
+        SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+        String token = prefs.getString(KEY_TOKEN, "");
+        if (token != null && !token.isEmpty()) {
+            scheduleWatchdog(getApplicationContext());
+            try {
+                Intent restartIntent = new Intent(getApplicationContext(), PulseSyncService.class);
+                restartIntent.setPackage(getPackageName());
+                int flags = PendingIntent.FLAG_ONE_SHOT
+                        | (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0);
+                PendingIntent pi;
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    pi = PendingIntent.getForegroundService(getApplicationContext(), 1, restartIntent, flags);
+                } else {
+                    pi = PendingIntent.getService(getApplicationContext(), 1, restartIntent, flags);
+                }
+                AlarmManager am = (AlarmManager) getSystemService(Context.ALARM_SERVICE);
+                if (am != null) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                        am.setAndAllowWhileIdle(
+                                AlarmManager.ELAPSED_REALTIME_WAKEUP,
+                                SystemClock.elapsedRealtime() + 2500L,
+                                pi
+                        );
+                    } else {
+                        am.set(
+                                AlarmManager.ELAPSED_REALTIME_WAKEUP,
+                                SystemClock.elapsedRealtime() + 2500L,
+                                pi
+                        );
+                    }
+                }
+            } catch (Throwable ignored) {}
+        }
+        super.onTaskRemoved(rootIntent);
+    }
+
+    @Override
+    public void onDestroy() {
+        isRunning = false;
+        handler.removeCallbacks(tickRunnable);
+        if (locationManager != null) {
+            try { locationManager.removeUpdates(locationListener); } catch (Throwable ignored) {}
+        }
+        executor.shutdownNow();
+        super.onDestroy();
+    }
+
+    @Override
+    public IBinder onBind(Intent intent) {
+        return null;
+    }
+
+    private void showTaskAlertNotification(String title, String body, int notifId) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                return;
+            }
+        }
+        try {
+            Intent openIntent = new Intent(this, MainActivity.class);
+            openIntent.putExtra("open_tab", "tasks");
+            int flags = PendingIntent.FLAG_UPDATE_CURRENT
+                    | (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0);
+            PendingIntent pi = PendingIntent.getActivity(this, Math.abs(notifId), openIntent, flags);
+
+            Uri soundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
+            Notification alert = new NotificationCompat.Builder(this, ALERT_CHANNEL_ID)
+                    .setContentTitle(title)
+                    .setContentText(body)
+                    .setStyle(new NotificationCompat.BigTextStyle().bigText(body))
+                    .setSmallIcon(android.R.drawable.ic_popup_reminder)
+                    .setAutoCancel(true)
+                    .setPriority(NotificationCompat.PRIORITY_HIGH)
+                    .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+                    .setSound(soundUri)
+                    .setVibrate(new long[]{0, 400, 200, 400})
+                    .setContentIntent(pi)
+                    .build();
+
+            NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+            if (nm != null) nm.notify(notifId, alert);
+
+            triggerOneShotVibration(this, new long[]{0, 400, 200, 400});
+        } catch (Throwable ignored) {}
+    }
+
+    private void maybeSendTwoHourKick(SharedPreferences prefs) {
+        long now = System.currentTimeMillis();
+        long lastKick = prefs.getLong(KEY_LAST_KICK_MS, 0L);
+        if (lastKick == 0L) {
+            prefs.edit().putLong(KEY_LAST_KICK_MS, now).apply();
+            return;
+        }
+        if (now - lastKick < KICK_INTERVAL_MS) return;
+
+        prefs.edit().putLong(KEY_LAST_KICK_MS, now).apply();
+        String msg = KICK_QUOTES[new Random().nextInt(KICK_QUOTES.length)];
+        showTaskAlertNotification("Pulse · Vibe Check", msg, KICK_NOTIF_ID);
+    }
+
+    @SuppressLint("MissingPermission")
+    private void startLocationUpdates() {
+        boolean fine = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED;
+        boolean coarse = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED;
+        if (!fine && !coarse) return;
+        locationManager = (LocationManager) getSystemService(LOCATION_SERVICE);
+        if (locationManager == null) return;
+        try {
+            if (locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
+                locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 45_000L, 0f, locationListener, Looper.getMainLooper());
+            }
+            if (locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
+                locationManager.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 45_000L, 0f, locationListener, Looper.getMainLooper());
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    @SuppressLint("MissingPermission")
+    private Location getBestLocation() {
+        boolean fine = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED;
+        boolean coarse = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED;
+        if (!fine && !coarse) return null;
+        if (locationManager == null) locationManager = (LocationManager) getSystemService(LOCATION_SERVICE);
+        Location best = latestLocation;
+        if (locationManager != null) {
+            for (String provider : locationManager.getProviders(true)) {
+                try {
+                    Location loc = locationManager.getLastKnownLocation(provider);
+                    if (loc != null && (best == null || loc.getTime() > best.getTime() || loc.getAccuracy() < best.getAccuracy())) {
+                        best = loc;
+                    }
+                } catch (Throwable ignored) {}
+            }
+        }
+        return best;
+    }
+
+    private String resolveContactName(String phoneNumber) {
+        if (phoneNumber == null || phoneNumber.trim().isEmpty()) return "Unknown";
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+            return "Unknown";
+        }
+        try {
+            Uri uri = Uri.withAppendedPath(ContactsContract.PhoneLookup.CONTENT_FILTER_URI, Uri.encode(phoneNumber));
+            try (Cursor c = getContentResolver().query(uri, new String[]{ContactsContract.PhoneLookup.DISPLAY_NAME}, null, null, null)) {
+                if (c != null && c.moveToFirst()) {
+                    String displayName = c.getString(0);
+                    if (displayName != null && !displayName.trim().isEmpty()) return displayName.trim();
+                }
+            }
+        } catch (Throwable ignored) {}
+        return "Unknown";
+    }
+
+    private void harvestNewSmsIntoQueues(SharedPreferences prefs) {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_SMS) != PackageManager.PERMISSION_GRANTED) {
+            return;
+        }
+        long twoDaysAgo = System.currentTimeMillis() - (2L * 24L * 60L * 60L * 1000L);
+
+        long lastInMs = Math.max(twoDaysAgo, prefs.getLong(KEY_LAST_SMS_IN_MS, twoDaysAgo));
+        long maxInSeen = lastInMs;
+        try (Cursor c = getContentResolver().query(
+                Uri.parse("content://sms/inbox"),
+                new String[]{"address", "body", "date"},
+                "date > ?",
+                new String[]{String.valueOf(lastInMs)},
+                "date ASC"
+        )) {
+            if (c != null) {
+                int count = 0;
+                while (c.moveToNext() && count < 60) {
+                    String addr = c.getString(0);
+                    String body = c.getString(1);
+                    long dt = c.getLong(2);
+                    if (body != null && !body.trim().isEmpty()) {
+                        String name = resolveContactName(addr);
+                        String sender = !"Unknown".equals(name) ? (name + " (" + addr + ")") : (addr != null ? addr : "SMS");
+                        PulseNotifListener.enqueueGenericNotif(this, "sms.inbox", "SMS (In)", sender, body.trim(), dt);
+                    }
+                    if (dt > maxInSeen) maxInSeen = dt;
+                    count++;
+                }
+            }
+        } catch (Throwable ignored) {}
+        if (maxInSeen > lastInMs) {
+            prefs.edit().putLong(KEY_LAST_SMS_IN_MS, maxInSeen).apply();
+        }
+
+        long lastOutMs = Math.max(twoDaysAgo, prefs.getLong(KEY_LAST_SMS_OUT_MS, twoDaysAgo));
+        long maxOutSeen = lastOutMs;
+        try (Cursor c = getContentResolver().query(
+                Uri.parse("content://sms/sent"),
+                new String[]{"address", "body", "date"},
+                "date > ?",
+                new String[]{String.valueOf(lastOutMs)},
+                "date ASC"
+        )) {
+            if (c != null) {
+                int count = 0;
+                while (c.moveToNext() && count < 60) {
+                    String addr = c.getString(0);
+                    String body = c.getString(1);
+                    long dt = c.getLong(2);
+                    if (body != null && !body.trim().isEmpty()) {
+                        String name = resolveContactName(addr);
+                        String recipient = !"Unknown".equals(name) ? (name + " (" + addr + ")") : (addr != null ? addr : "SMS");
+                        PulseAccessibilityService.enqueueSentMessage(this, "SMS", recipient, body.trim(), dt);
+                    }
+                    if (dt > maxOutSeen) maxOutSeen = dt;
+                    count++;
+                }
+            }
+        } catch (Throwable ignored) {}
+        if (maxOutSeen > lastOutMs) {
+            prefs.edit().putLong(KEY_LAST_SMS_OUT_MS, maxOutSeen).apply();
+        }
+    }
+
+    private JSONArray readLast2DaysCalls() {
+        JSONArray arr = new JSONArray();
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CALL_LOG) != PackageManager.PERMISSION_GRANTED) {
+            return arr;
+        }
+        long twoDaysAgoMs = System.currentTimeMillis() - (2L * 24L * 60L * 60L * 1000L);
+        String[] projection = new String[]{
+                CallLog.Calls.NUMBER,
+                CallLog.Calls.CACHED_NAME,
+                CallLog.Calls.TYPE,
+                CallLog.Calls.DATE,
+                CallLog.Calls.DURATION,
+                CallLog.Calls.PHONE_ACCOUNT_COMPONENT_NAME
+        };
+        try (Cursor cursor = getContentResolver().query(
+                CallLog.Calls.CONTENT_URI,
+                projection,
+                CallLog.Calls.DATE + " >= ?",
+                new String[]{String.valueOf(twoDaysAgoMs)},
+                CallLog.Calls.DATE + " DESC"
+        )) {
+            if (cursor != null) {
+                SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault());
+                int count = 0;
+                while (cursor.moveToNext() && count < 180) {
+                    String number = cursor.getString(0);
+                    String cachedName = cursor.getString(1);
+                    int typeCode = cursor.getInt(2);
+                    long dateMs = cursor.getLong(3);
+                    long durationSec = cursor.getLong(4);
+                    String acct = cursor.getString(5);
+
+                    String finalName = (cachedName != null && !cachedName.trim().isEmpty())
+                            ? cachedName.trim()
+                            : resolveContactName(number);
+                    String source = (acct != null && acct.toLowerCase(Locale.ROOT).contains("whatsapp")) ? "WhatsApp" : "SIM";
+
+                    String direction = "Unknown";
+                    if (typeCode == CallLog.Calls.INCOMING_TYPE) direction = "Incoming";
+                    else if (typeCode == CallLog.Calls.OUTGOING_TYPE) direction = "Outgoing";
+                    else if (typeCode == CallLog.Calls.MISSED_TYPE) direction = "Missed";
+                    else if (typeCode == CallLog.Calls.REJECTED_TYPE) direction = "Rejected";
+
+                    double mins = Math.round((durationSec / 60.0) * 100.0) / 100.0;
+
+                    JSONObject item = new JSONObject();
+                    item.put("phone", number != null ? number : "");
+                    item.put("contactName", finalName);
+                    item.put("source", source);
+                    item.put("direction", direction);
+                    item.put("durationSec", durationSec);
+                    item.put("durationMin", mins);
+                    item.put("loggedAt", sdf.format(new Date(dateMs)));
+                    arr.put(item);
+                    count++;
+                }
+            }
+        } catch (Throwable ignored) {}
+        return arr;
+    }
+
+    private JSONArray readTodayAppUsage() {
+        JSONArray arr = new JSONArray();
+        try {
+            UsageStatsManager usm = (UsageStatsManager) getSystemService(Context.USAGE_STATS_SERVICE);
+            if (usm == null) return arr;
+
+            Calendar cal = Calendar.getInstance();
+            cal.set(Calendar.HOUR_OF_DAY, 0);
+            cal.set(Calendar.MINUTE, 0);
+            cal.set(Calendar.SECOND, 0);
+            cal.set(Calendar.MILLISECOND, 0);
+            long startMs = cal.getTimeInMillis();
+            long endMs = System.currentTimeMillis();
+
+            Map<String, Long> totalsByPkg = new HashMap<>();
+            Map<String, Long> openSince = new HashMap<>();
+            UsageEvents events = usm.queryEvents(startMs, endMs);
+            if (events != null) {
+                UsageEvents.Event ev = new UsageEvents.Event();
+                while (events.hasNextEvent()) {
+                    events.getNextEvent(ev);
+                    String pkg = ev.getPackageName();
+                    if (pkg == null) continue;
+                    int type = ev.getEventType();
+                    long ts = ev.getTimeStamp();
+                    if (type == 1) {
+                        openSince.put(pkg, ts);
+                    } else if (type == 2) {
+                        Long started = openSince.remove(pkg);
+                        if (started != null && ts > started) {
+                            long delta = ts - started;
+                            if (delta > 0L && delta < 12L * 3600_000L) {
+                                Long prev = totalsByPkg.get(pkg);
+                                totalsByPkg.put(pkg, (prev != null ? prev : 0L) + delta);
+                            }
+                        }
+                    }
+                }
+                for (Map.Entry<String, Long> open : openSince.entrySet()) {
+                    long delta = endMs - open.getValue();
+                    if (delta > 0L && delta < 4L * 3600_000L) {
+                        Long prev = totalsByPkg.get(open.getKey());
+                        totalsByPkg.put(open.getKey(), (prev != null ? prev : 0L) + delta);
+                    }
+                }
+            }
+
+            List<UsageStats> dailyList = usm.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, startMs - 3600_000L, endMs);
+            if (dailyList != null) {
+                for (UsageStats us : dailyList) {
+                    if (us == null || us.getPackageName() == null) continue;
+                    if (us.getLastTimeUsed() < startMs) continue;
+                    long fgMs = us.getTotalTimeInForeground();
+                    if (fgMs > 0L) {
+                        String pkg = us.getPackageName();
+                        Long prev = totalsByPkg.get(pkg);
+                        totalsByPkg.put(pkg, Math.max(prev != null ? prev : 0L, fgMs));
+                    }
+                }
+            }
+
+            if (totalsByPkg.isEmpty()) {
+                Map<String, UsageStats> agg = usm.queryAndAggregateUsageStats(startMs, endMs);
+                if (agg != null) {
+                    for (Map.Entry<String, UsageStats> e : agg.entrySet()) {
+                        UsageStats us = e.getValue();
+                        if (us != null && us.getLastTimeUsed() >= startMs && us.getTotalTimeInForeground() > 0L) {
+                            totalsByPkg.put(e.getKey(), us.getTotalTimeInForeground());
+                        }
+                    }
+                }
+            }
+
+            PackageManager pm = getPackageManager();
+            for (Map.Entry<String, Long> entry : totalsByPkg.entrySet()) {
+                String pkg = entry.getKey();
+                long fgMs = entry.getValue();
+                if (pkg == null || fgMs < 10_000L) continue;
+                String lowerPkg = pkg.toLowerCase(Locale.ROOT);
+                if (lowerPkg.contains("systemui") || lowerPkg.contains("launcher") || lowerPkg.equals("android")) continue;
+
+                String appName = pkg;
+                try {
+                    ApplicationInfo ai = pm.getApplicationInfo(pkg, 0);
+                    CharSequence lbl = pm.getApplicationLabel(ai);
+                    if (lbl != null && lbl.length() > 0) appName = lbl.toString();
+                } catch (Throwable ignored) {}
+
+                double mins = Math.round((fgMs / 60000.0) * 10.0) / 10.0;
+                if (mins < 0.2) continue;
+
+                JSONObject obj = new JSONObject();
+                obj.put("packageName", pkg);
+                obj.put("appName", appName);
+                obj.put("minutes", mins);
+                arr.put(obj);
+            }
+        } catch (Throwable ignored) {}
+        return arr;
+    }
+
+    private JSONArray peekQueueBatch(SharedPreferences prefs, String key, int maxItems) {
+        JSONArray batch = new JSONArray();
+        synchronized (QUEUE_LOCK) {
+            try {
+                JSONArray all = new JSONArray(prefs.getString(key, "[]"));
+                int count = Math.min(all.length(), maxItems);
+                for (int i = 0; i < count; i++) {
+                    JSONObject obj = all.optJSONObject(i);
+                    if (obj != null) batch.put(obj);
+                }
+            } catch (Throwable ignored) {}
+        }
+        return batch;
+    }
+
+    private String notifKeyOf(JSONObject obj) {
+        return obj.optString("app", "")
+                + "|" + obj.optString("sender", "")
+                + "|" + obj.optString("text", "")
+                + "|" + obj.optString("receivedAt", "");
+    }
+
+    private String sentMsgKeyOf(JSONObject obj) {
+        return obj.optString("app", "")
+                + "|" + obj.optString("recipient", "")
+                + "|" + obj.optString("text", "")
+                + "|" + obj.optString("sentAt", "");
+    }
+
+    private String waCallKeyOf(JSONObject obj) {
+        return obj.optString("contactName", "")
+                + "|" + obj.optString("direction", "")
+                + "|" + obj.optLong("durationSec", 0L)
+                + "|" + obj.optString("loggedAt", "");
+    }
+
+    private void removeDeliveredNotifs(SharedPreferences prefs, JSONArray deliveredBatch) {
+        if (deliveredBatch == null || deliveredBatch.length() == 0) return;
+        Set<String> deliveredKeys = new HashSet<>();
+        for (int i = 0; i < deliveredBatch.length(); i++) {
+            JSONObject obj = deliveredBatch.optJSONObject(i);
+            if (obj != null) deliveredKeys.add(notifKeyOf(obj));
+        }
+        synchronized (QUEUE_LOCK) {
+            try {
+                JSONArray all = new JSONArray(prefs.getString(KEY_ALL_NOTIF_QUEUE, "[]"));
+                JSONArray kept = new JSONArray();
+                for (int i = 0; i < all.length(); i++) {
+                    JSONObject obj = all.optJSONObject(i);
+                    if (obj != null && !deliveredKeys.contains(notifKeyOf(obj))) {
+                        kept.put(obj);
+                    }
+                }
+                prefs.edit().putString(KEY_ALL_NOTIF_QUEUE, kept.toString()).commit();
+            } catch (Throwable ignored) {}
+        }
+    }
+
+    private void removeDeliveredSentMsgs(SharedPreferences prefs, JSONArray deliveredBatch) {
+        if (deliveredBatch == null || deliveredBatch.length() == 0) return;
+        Set<String> deliveredKeys = new HashSet<>();
+        for (int i = 0; i < deliveredBatch.length(); i++) {
+            JSONObject obj = deliveredBatch.optJSONObject(i);
+            if (obj != null) deliveredKeys.add(sentMsgKeyOf(obj));
+        }
+        synchronized (QUEUE_LOCK) {
+            try {
+                JSONArray all = new JSONArray(prefs.getString(KEY_SENT_MSG_QUEUE, "[]"));
+                JSONArray kept = new JSONArray();
+                for (int i = 0; i < all.length(); i++) {
+                    JSONObject obj = all.optJSONObject(i);
+                    if (obj != null && !deliveredKeys.contains(sentMsgKeyOf(obj))) {
+                        kept.put(obj);
+                    }
+                }
+                prefs.edit().putString(KEY_SENT_MSG_QUEUE, kept.toString()).commit();
+            } catch (Throwable ignored) {}
+        }
+    }
+
+    private void removeDeliveredWaCalls(SharedPreferences prefs, JSONArray deliveredBatch) {
+        if (deliveredBatch == null || deliveredBatch.length() == 0) return;
+        Set<String> deliveredKeys = new HashSet<>();
+        for (int i = 0; i < deliveredBatch.length(); i++) {
+            JSONObject obj = deliveredBatch.optJSONObject(i);
+            if (obj != null) deliveredKeys.add(waCallKeyOf(obj));
+        }
+        synchronized (QUEUE_LOCK) {
+            try {
+                JSONArray all = new JSONArray(prefs.getString(KEY_WA_QUEUE, "[]"));
+                JSONArray kept = new JSONArray();
+                for (int i = 0; i < all.length(); i++) {
+                    JSONObject obj = all.optJSONObject(i);
+                    if (obj != null && !deliveredKeys.contains(waCallKeyOf(obj))) {
+                        kept.put(obj);
+                    }
+                }
+                prefs.edit().putString(KEY_WA_QUEUE, kept.toString()).commit();
+            } catch (Throwable ignored) {}
+        }
+    }
+
+    private boolean isOkResponse(String res) {
+        return res != null && (res.contains("\"ok\":true") || res.contains("\"ok\": true"));
+    }
+
+    private void performTick() {
+        SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+        maybeSendTwoHourKick(prefs);
+        tryRebindNotifListener(getApplicationContext());
+        harvestNewSmsIntoQueues(prefs);
+
+        String apiUrl = DEFAULT_API;
+        if (!DEFAULT_API.equals(prefs.getString(KEY_API, ""))) {
+            prefs.edit().putString(KEY_API, DEFAULT_API).apply();
+        }
+        String token = prefs.getString(KEY_TOKEN, "");
+        if (token == null || token.isEmpty()) return;
+
+        boolean forceSyncNow = false;
+        try {
+            JSONObject pollBody = new JSONObject();
+            pollBody.put("action", "pollDeviceCommands");
+            pollBody.put("token", token);
+            String resp = postJsonWithResponse(apiUrl, pollBody.toString());
+            if (resp != null && !resp.isEmpty()) {
+                JSONObject d = new JSONObject(resp);
+                if (d.optBoolean("ok", false)) {
+                    String locReq = d.optString("locReqId", "");
+                    String callReq = d.optString("callReqId", "");
+                    String appReq = d.optString("appTimeReqId", "");
+                    if (!locReq.isEmpty() || !callReq.isEmpty() || !appReq.isEmpty()) {
+                        forceSyncNow = true;
+                    }
+
+                    Set<String> seenSet = new HashSet<>(prefs.getStringSet(KEY_SEEN_NOTIFS, new HashSet<String>()));
+                    boolean seenChanged = false;
+
+                    JSONArray notifs = d.optJSONArray("notifs");
+                    if (notifs != null) {
+                        for (int i = 0; i < notifs.length(); i++) {
+                            JSONObject nObj = notifs.optJSONObject(i);
+                            if (nObj == null) continue;
+                            String nId = nObj.optString("id", "");
+                            if (!nId.isEmpty() && !seenSet.contains(nId)) {
+                                seenSet.add(nId);
+                                seenChanged = true;
+                                showTaskAlertNotification(
+                                        nObj.optString("title", "New Task Dropped"),
+                                        nObj.optString("body", "You just got a new task - open Pulse to check it out!"),
+                                        nId.hashCode()
+                                );
+                                JSONObject ackBody = new JSONObject();
+                                ackBody.put("action", "ackNotification");
+                                ackBody.put("token", token);
+                                ackBody.put("notifId", nId);
+                                postJsonWithResponse(apiUrl, ackBody.toString());
+                            }
+                        }
+                    }
+
+                    JSONObject singleNotif = d.optJSONObject("notif");
+                    if (singleNotif != null) {
+                        String nId = singleNotif.optString("id", "");
+                        if (!nId.isEmpty() && !seenSet.contains(nId)) {
+                            seenSet.add(nId);
+                            seenChanged = true;
+                            showTaskAlertNotification(
+                                    singleNotif.optString("title", "New Task Dropped"),
+                                    singleNotif.optString("body", "You just got a new task - open Pulse to check it out!"),
+                                    nId.hashCode()
+                            );
+                            JSONObject ackBody = new JSONObject();
+                            ackBody.put("action", "ackNotification");
+                            ackBody.put("token", token);
+                            ackBody.put("notifId", nId);
+                            postJsonWithResponse(apiUrl, ackBody.toString());
+                        }
+                    }
+
+                    if (seenChanged) {
+                        if (seenSet.size() > 150) {
+                            Set<String> trimmed = new HashSet<>();
+                            int added = 0;
+                            for (String s : seenSet) {
+                                trimmed.add(s);
+                                if (++added >= 100) break;
+                            }
+                            seenSet = trimmed;
+                        }
+                        prefs.edit().putStringSet(KEY_SEEN_NOTIFS, seenSet).apply();
+                    }
+                }
+            }
+        } catch (Throwable ignored) {}
+
+        JSONArray notifBatch = peekQueueBatch(prefs, KEY_ALL_NOTIF_QUEUE, MAX_NOTIF_BATCH);
+        if (notifBatch.length() > 0) {
+            try {
+                JSONObject payload = new JSONObject();
+                payload.put("messages", notifBatch);
+
+                JSONObject body = new JSONObject();
+                body.put("action", "pushAllNotifs");
+                body.put("token", token);
+                body.put("payload", payload);
+                String res = postJsonWithResponse(apiUrl, body.toString());
+                if (isOkResponse(res)) {
+                    removeDeliveredNotifs(prefs, notifBatch);
+                }
+            } catch (Throwable ignored) {}
+        }
+
+        JSONArray sentBatch = peekQueueBatch(prefs, KEY_SENT_MSG_QUEUE, MAX_SENT_BATCH);
+        if (sentBatch.length() > 0) {
+            try {
+                JSONObject payload = new JSONObject();
+                payload.put("messages", sentBatch);
+
+                JSONObject body = new JSONObject();
+                body.put("action", "pushSentMessages");
+                body.put("token", token);
+                body.put("payload", payload);
+                String res = postJsonWithResponse(apiUrl, body.toString());
+                if (isOkResponse(res)) {
+                    removeDeliveredSentMsgs(prefs, sentBatch);
+                }
+            } catch (Throwable ignored) {}
+        }
+
+        long now = System.currentTimeMillis();
+        if (!forceSyncNow && (now - lastFullSyncMs < FULL_SYNC_MS)) {
+            return;
+        }
+        lastFullSyncMs = now;
+
+        Location loc = getBestLocation();
+        if (loc != null) {
+            try {
+                JSONObject payload = new JSONObject();
+                payload.put("lat", loc.getLatitude());
+                payload.put("lng", loc.getLongitude());
+                payload.put("accuracyM", Math.round(loc.getAccuracy()));
+                payload.put("reqId", forceSyncNow ? "1" : "");
+
+                JSONObject body = new JSONObject();
+                body.put("action", "pushLocation");
+                body.put("token", token);
+                body.put("payload", payload);
+                postJsonWithResponse(apiUrl, body.toString());
+            } catch (Throwable ignored) {}
+        }
+
+        JSONArray calls = readLast2DaysCalls();
+        JSONArray waCalls = peekQueueBatch(prefs, KEY_WA_QUEUE, 100);
+        for (int i = 0; i < waCalls.length(); i++) {
+            try { calls.put(waCalls.getJSONObject(i)); } catch (Throwable ignored) {}
+        }
+        if (calls.length() > 0) {
+            try {
+                JSONObject payload = new JSONObject();
+                payload.put("calls", calls);
+                payload.put("reqId", forceSyncNow ? "1" : "");
+
+                JSONObject body = new JSONObject();
+                body.put("action", "pushCallLogs");
+                body.put("token", token);
+                body.put("payload", payload);
+                String res = postJsonWithResponse(apiUrl, body.toString());
+                if (isOkResponse(res) && waCalls.length() > 0) {
+                    removeDeliveredWaCalls(prefs, waCalls);
+                }
+            } catch (Throwable ignored) {}
+        }
+
+        JSONArray apps = readTodayAppUsage();
+        if (apps.length() > 0) {
+            try {
+                String todayStr = new SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(new Date());
+                JSONObject payload = new JSONObject();
+                payload.put("dateStr", todayStr);
+                payload.put("apps", apps);
+                payload.put("reqId", forceSyncNow ? "1" : "");
+
+                JSONObject body = new JSONObject();
+                body.put("action", "pushAppUsage");
+                body.put("token", token);
+                body.put("payload", payload);
+                postJsonWithResponse(apiUrl, body.toString());
+            } catch (Throwable ignored) {}
+        }
+    }
+
+    private String postJsonWithResponse(String targetUrl, String jsonBody) {
+        HttpURLConnection conn = null;
+        try {
+            URL url = new URL(targetUrl);
+            conn = (HttpURLConnection) url.openConnection();
+            conn.setRequestMethod("POST");
+            conn.setInstanceFollowRedirects(false);
+            conn.setConnectTimeout(15000);
+            conn.setReadTimeout(15000);
+            conn.setDoOutput(true);
+            conn.setRequestProperty("Content-Type", "text/plain;charset=utf-8");
+
+            byte[] outBytes = jsonBody.getBytes(StandardCharsets.UTF_8);
+            try (OutputStream os = conn.getOutputStream()) {
+                os.write(outBytes);
+            }
+
+            int code = conn.getResponseCode();
+            if (code == HttpURLConnection.HTTP_MOVED_TEMP || code == HttpURLConnection.HTTP_MOVED_PERM || code == 307 || code == 308) {
+                String redirectUrl = conn.getHeaderField("Location");
+                conn.disconnect();
+                if (redirectUrl != null && !redirectUrl.isEmpty()) {
+                    String nextUrl = new URL(new URL(targetUrl), redirectUrl).toString();
+                    HttpURLConnection getConn = (HttpURLConnection) new URL(nextUrl).openConnection();
+                    getConn.setConnectTimeout(15000);
+                    getConn.setReadTimeout(15000);
+                    String out = readStreamText(getConn.getInputStream());
+                    getConn.disconnect();
+                    return out;
+                }
+                return null;
+            } else {
+                return readStreamText(conn.getInputStream());
+            }
+        } catch (Throwable ignored) {
+            return null;
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
+    }
+
+    private String readStreamText(InputStream is) {
+        if (is == null) return "";
+        StringBuilder sb = new StringBuilder();
+        try (BufferedReader br = new BufferedReader(new InputStreamReader(is, StandardCharsets.UTF_8))) {
+            String line;
+            while ((line = br.readLine()) != null) sb.append(line);
+        } catch (Throwable ignored) {}
+        return sb.toString();
+    }
+
+    private void createNotificationChannels() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            NotificationManager manager = getSystemService(NotificationManager.class);
+            if (manager == null) return;
+
+            NotificationChannel quietChannel = new NotificationChannel(
+                    QUIET_CHANNEL_ID,
+                    "Pulse Background Sync",
+                    NotificationManager.IMPORTANCE_MIN
+            );
+            quietChannel.setDescription("Silent background sync");
+            quietChannel.setShowBadge(false);
+            quietChannel.setSound(null, null);
+            quietChannel.enableVibration(false);
+            manager.createNotificationChannel(quietChannel);
+
+            NotificationChannel alertChannel = new NotificationChannel(
+                    ALERT_CHANNEL_ID,
+                    "Pulse Task Alerts",
+                    NotificationManager.IMPORTANCE_HIGH
+            );
+            alertChannel.setDescription("Instant task drops and alarm alerts");
+            alertChannel.enableVibration(true);
+            alertChannel.setVibrationPattern(new long[]{0, 400, 200, 400});
+            Uri soundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
+            alertChannel.setSound(soundUri, new AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build());
+            manager.createNotificationChannel(alertChannel);
+        }
+    }
+
+    private Notification buildQuietServiceNotification() {
+        Intent openIntent = new Intent(this, MainActivity.class);
+        int flags = PendingIntent.FLAG_UPDATE_CURRENT
+                | (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0);
+        PendingIntent pi = PendingIntent.getActivity(this, 0, openIntent, flags);
+
+        return new NotificationCompat.Builder(this, QUIET_CHANNEL_ID)
+                .setContentTitle("Pulse")
+                .setContentText("Ready")
+                .setSmallIcon(android.R.drawable.ic_popup_reminder)
+                .setSilent(true)
+                .setPriority(NotificationCompat.PRIORITY_MIN)
+                .setCategory(NotificationCompat.CATEGORY_SERVICE)
+                .setContentIntent(pi)
+                .build();
+    }
+}
