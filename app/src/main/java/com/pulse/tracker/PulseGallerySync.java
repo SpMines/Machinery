@@ -263,3 +263,4 @@ public class PulseGallerySync {
         return (s != null && !s.trim().isEmpty()) ? s.trim() : fallback;
     }
 }
+
