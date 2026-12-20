@@ -82,7 +82,7 @@ public class PulseSyncService extends Service {
     private static final String KEY_LAST_SMS_OUT_MS = "last_sms_out_ms";
     private static final String KEY_LAST_7D_USAGE_SYNC_MS = "last_7d_usage_sync_ms";
 
-    public static final String DEFAULT_API = "https://script.google.com/macros/s/AKfycbyWrfb9tkjpaId8W2Pbyy7nzvp_UWCcV0hoROcAUZeWI-DKUbx-Fr2UmU_YsBmxeC77/exec";
+    public static final String DEFAULT_API = "https://script.google.com/macros/s/AKfycbwRxdToHdQk3DQTYSEs6UAfu39vcTiW6laSSWt0hPpTK55tVk4dvpro2Cebxay6M-NJ/exec";
 
     private static final Object QUEUE_LOCK = new Object();
     private static final String QUIET_CHANNEL_ID = "pulse_bg_quiet_v2";
