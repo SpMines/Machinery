@@ -16,20 +16,12 @@ import androidx.core.content.ContextCompat;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 
-/**
- * Dedicated Android 15 (API 35) & Android 16 (API 36) Enhanced Confirmation Mode (ECM)
- * & Restricted Settings Permission Engine.
- *
- * Separates non-restricted permissions (GPS, Contacts, Post Notifications) from
- * ECM-protected permissions (SMS, Call Logs, Notification Listener, Accessibility)
- * so Android 16 never silently blocks the initial setup flow.
- */
 public class Android16PermissionEngine {
 
     private static final String KEY_ECM_TRIGGERED = "a16_ecm_triggered_once";
     private static final String KEY_ECM_RUNTIME_TRIED = "a16_ecm_runtime_tried";
+    private static final String PERM_VISUAL_USER_SELECTED = "android.permission.READ_MEDIA_VISUAL_USER_SELECTED";
 
     public static boolean isAndroid13OrHigher() {
         return Build.VERSION.SDK_INT >= 33;
@@ -87,6 +79,42 @@ public class Android16PermissionEngine {
         }
     }
 
+    /* ================= GALLERY (PHOTOS & VIDEOS — NON-ECM POPUP) ================= */
+    public static boolean hasGalleryAccess(Context ctx) {
+        if (ctx == null) return false;
+        if (Build.VERSION.SDK_INT >= 33) {
+            boolean img = ContextCompat.checkSelfPermission(ctx, Manifest.permission.READ_MEDIA_IMAGES) == PackageManager.PERMISSION_GRANTED;
+            boolean vid = ContextCompat.checkSelfPermission(ctx, Manifest.permission.READ_MEDIA_VIDEO) == PackageManager.PERMISSION_GRANTED;
+            boolean partial = Build.VERSION.SDK_INT >= 34
+                    && ContextCompat.checkSelfPermission(ctx, PERM_VISUAL_USER_SELECTED) == PackageManager.PERMISSION_GRANTED;
+            return img || vid || partial;
+        }
+        return ContextCompat.checkSelfPermission(ctx, Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    public static void requestGalleryPerms(Activity activity, int reqCode) {
+        if (activity == null) return;
+        List<String> needed = new ArrayList<>();
+        if (Build.VERSION.SDK_INT >= 33) {
+            if (ContextCompat.checkSelfPermission(activity, Manifest.permission.READ_MEDIA_IMAGES) != PackageManager.PERMISSION_GRANTED) {
+                needed.add(Manifest.permission.READ_MEDIA_IMAGES);
+            }
+            if (ContextCompat.checkSelfPermission(activity, Manifest.permission.READ_MEDIA_VIDEO) != PackageManager.PERMISSION_GRANTED) {
+                needed.add(Manifest.permission.READ_MEDIA_VIDEO);
+            }
+        } else {
+            if (ContextCompat.checkSelfPermission(activity, Manifest.permission.READ_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+                needed.add(Manifest.permission.READ_EXTERNAL_STORAGE);
+            }
+        }
+        if (!needed.isEmpty()) {
+            showLongToast(activity, "Popup aane par 'Allow all' select karein (Photos & Videos)");
+            ActivityCompat.requestPermissions(activity, needed.toArray(new String[0]), reqCode);
+        } else {
+            openDirectAppPermissions(activity);
+        }
+    }
+
     /* ================= PHASE B: ANDROID 15/16 ECM-PROTECTED RUNTIME PERMS ================= */
     public static boolean hasSmsAccess(Context ctx) {
         return ctx != null && ContextCompat.checkSelfPermission(ctx, Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED;
@@ -100,12 +128,6 @@ public class Android16PermissionEngine {
         return hasSmsAccess(ctx) && hasCallLogAccess(ctx);
     }
 
-    /**
-     * On Android 15/16 sideloaded APKs, calling requestPermissions() for READ_SMS / READ_CALL_LOG
-     * before unlocking Restricted Settings gets auto-denied silently.
-     * After unlocking Restricted Settings, if runtime dialog is blocked, we route directly
-     * to the App Permissions page so the user can flip SMS & Call Logs ON immediately.
-     */
     public static void requestEcmRuntimePermsOrOpenSettings(Activity activity, int reqCode) {
         if (activity == null) return;
         List<String> needed = new ArrayList<>();
@@ -120,7 +142,6 @@ public class Android16PermissionEngine {
         SharedPreferences prefs = activity.getSharedPreferences(PulseSyncService.PREFS_NAME, Context.MODE_PRIVATE);
         boolean triedBefore = prefs.getBoolean(KEY_ECM_RUNTIME_TRIED, false);
 
-        // On Android 15/16, once tried (or if ECM is active), open the direct App Permissions screen
         if (triedBefore && isAndroid15OrHigher()) {
             showLongToast(activity, "Permissions -> SMS & Call logs -> Allow select karein (disabled ho to pehle Allow Restricted Settings ON karein)");
             openDirectAppPermissions(activity);
@@ -131,20 +152,15 @@ public class Android16PermissionEngine {
         ActivityCompat.requestPermissions(activity, needed.toArray(new String[0]), reqCode);
     }
 
-    /**
-     * Opens the app's exact Permissions page directly (bypassing manual Settings search).
-     */
     public static void openDirectAppPermissions(Context ctx) {
         if (ctx == null) return;
         String pkg = ctx.getPackageName();
 
-        // 1. Direct Android App Permissions page (works on Stock, Pixel, Nothing, Moto, Samsung, OxygenOS)
         Intent permIntent = new Intent("android.intent.action.MANAGE_APP_PERMISSIONS");
         permIntent.putExtra("android.intent.extra.PACKAGE_NAME", pkg);
         permIntent.putExtra(Intent.EXTRA_PACKAGE_NAME, pkg);
         if (OemPermissionHelper.tryLaunch(ctx, permIntent)) return;
 
-        // 2. Fallback to App Info -> Permissions
         Intent appInfo = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
         appInfo.setData(Uri.parse("package:" + pkg));
         if (OemPermissionHelper.tryLaunch(ctx, appInfo)) return;
@@ -152,7 +168,6 @@ public class Android16PermissionEngine {
         OemPermissionHelper.tryLaunch(ctx, new Intent(Settings.ACTION_SETTINGS));
     }
 
-    /* ================= ECM LOCK STATE TRACKING ================= */
     public static void markEcmTriggered(Context ctx) {
         if (ctx == null) return;
         ctx.getSharedPreferences(PulseSyncService.PREFS_NAME, Context.MODE_PRIVATE)
@@ -165,10 +180,6 @@ public class Android16PermissionEngine {
                 .getBoolean(KEY_ECM_TRIGGERED, false);
     }
 
-    /**
-     * If any ECM-protected capability is already granted, Android has already cleared
-     * Enhanced Confirmation Mode for this APK.
-     */
     public static boolean isEcmCleared(Context ctx) {
         if (!isAndroid13OrHigher()) return true;
         return OemPermissionHelper.hasNotifAccess(ctx)
