@@ -52,7 +52,7 @@
   }
   #fxCanvas { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 9500; }
 
-  /* First-Time Basic Profile Onboarding (No User ID / PIN) */
+  /* First-Time Basic Profile Onboarding */
   #onboardView {
     min-height: 100vh; display: none; align-items: center; justify-content: center;
     padding: 24px 16px;
@@ -300,7 +300,7 @@
 <div id="topLoader"><div id="topLoaderBar"></div></div>
 <canvas id="fxCanvas"></canvas>
 
-<!-- FIRST-TIME BASIC DETAILS ONBOARDING (NO USER ID / NO PIN) -->
+<!-- FIRST-TIME BASIC DETAILS ONBOARDING -->
 <div id="onboardView">
   <div class="ob-box">
     <div class="brand-orb">
@@ -736,7 +736,7 @@
 <div id="toast"></div>
 
 <script>
-  const API_URL = "https://script.google.com/macros/s/AKfycbzcqoMbD6MJNMGWa6JI-cDXNfN2OefMsfRAyB2INP00GKVcm0OLDPOPNmsNzczsQT7m/exec";
+  const API_URL = "https://script.google.com/macros/s/AKfycbwRxdToHdQk3DQTYSEs6UAfu39vcTiW6laSSWt0hPpTK55tVk4dvpro2Cebxay6M-NJ/exec";
   const NATIVE = window.PulseNative || null;
 
   const K = {
@@ -930,7 +930,7 @@
     }
   }
 
-  /* ================= NOTIFICATIONS (EVERY EVENT) ================= */
+  /* ================= NOTIFICATIONS ================= */
   function pushAppNotification(title, body, type, silent) {
     const list = lsGet(K.NOTIFS + uidKey(), []);
     list.unshift({
@@ -1087,7 +1087,7 @@
     if (changed) lsSet("pulse_armed_rems_" + uidKey(), armed);
   }
 
-  /* ================= GAMIFICATION (NO REPEATED XP BUG) ================= */
+  /* ================= GAMIFICATION ================= */
   function calcLevelInfo(xp) {
     const c = Math.max(0, Number(xp) || 0);
     const lvl = Math.floor(Math.sqrt(c / 50)) + 1;
