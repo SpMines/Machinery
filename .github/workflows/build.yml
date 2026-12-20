@@ -18,7 +18,12 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Configure Android SDK and HD Launcher Icons
+      - name: Install Pillow for HD Launcher Icons
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq python3-pil
+
+      - name: Configure Android SDK and Generate Adaptive + Legacy Icons
         run: |
           SDK_PATH="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
           echo "sdk.dir=$SDK_PATH" > local.properties
@@ -26,30 +31,84 @@ jobs:
           printf "\n24333f8a63b6825ea9c5514f83c2829b004d1fee\n8933bad161af4178b1185d1a37fbf41ea5269c55\nd56f5187479451eabf01fb78af6dfcb131a6481e\n" > "$SDK_PATH/licenses/android-sdk-license"
           yes | "$SDK_PATH/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK_PATH" "platforms;android-34" "build-tools;34.0.0" || true
 
-          SRC_ICON=""
-          for f in "icon.png" "Chrome Lightning Bolt Emblem.png" "Gemini_Generated_Image.png"; do
-            if [ -f "$f" ]; then
-              SRC_ICON="$f"
-              break
-            fi
-          done
+          python3 - <<'PY'
+          import os, sys
+          from PIL import Image, ImageDraw
 
-          for entry in "mipmap-mdpi:48" "mipmap-hdpi:72" "mipmap-xhdpi:96" "mipmap-xxhdpi:144" "mipmap-xxxhdpi:192"; do
-            DIR="app/src/main/res/${entry%%:*}"
-            SZ="${entry##*:}"
-            mkdir -p "$DIR"
-            if [ -n "$SRC_ICON" ]; then
-              if command -v convert >/dev/null 2>&1; then
-                convert "$SRC_ICON" -resize "${SZ}x${SZ}!" PNG32:"$DIR/ic_launcher.png" || true
-                cp "$DIR/ic_launcher.png" "$DIR/ic_launcher_round.png" 2>/dev/null || true
-              else
-                python3 -c "import sys; from PIL import Image; im=Image.open(sys.argv[1]).convert('RGBA').resize((int(sys.argv[2]),int(sys.argv[2]))); im.save(sys.argv[3],'PNG'); im.save(sys.argv[4],'PNG')" "$SRC_ICON" "$SZ" "$DIR/ic_launcher.png" "$DIR/ic_launcher_round.png" 2>/dev/null || true
-              fi
-            fi
-            if [ ! -f "$DIR/ic_launcher.png" ] || ! python3 -c "import sys; d=open(sys.argv[1],'rb').read(8); sys.exit(0 if d==b'\x89PNG\r\n\x1a\n' else 1)" "$DIR/ic_launcher.png"; then
-              python3 -c "import zlib,struct,sys; w=h=int(sys.argv[1]); raw=b''.join(b'\x00'+b'\x10\x10\x16\xff'*w for _ in range(h)); chk=lambda t,d:struct.pack('>I',len(d))+t+d+struct.pack('>I',zlib.crc32(t+d)&0xffffffff); data=b'\x89PNG\r\n\x1a\n'+chk(b'IHDR',struct.pack('>IIBBBBB',w,h,8,6,0,0,0))+chk(b'IDAT',zlib.compress(raw))+chk(b'IEND',b''); open(sys.argv[2],'wb').write(data); open(sys.argv[3],'wb').write(data)" "$SZ" "$DIR/ic_launcher.png" "$DIR/ic_launcher_round.png"
-            fi
-          done
+          src = None
+          for candidate in ["icon.png", "Chrome Lightning Bolt Emblem.png", "Gemini_Generated_Image.png"]:
+              if os.path.isfile(candidate):
+                  src = candidate
+                  break
+
+          if not src:
+              print("ERROR: icon.png not found in repo root!", file=sys.stderr)
+              sys.exit(1)
+
+          print(f"Using launcher icon source: {src}")
+          im = Image.open(src).convert("RGBA")
+          w, h = im.size
+          side = min(w, h)
+          left = (w - side) // 2
+          top = (h - side) // 2
+          sq = im.crop((left, top, left + side, top + side))
+
+          # 1. Legacy & Round Icons (All 5 densities)
+          legacy_sizes = {
+              "mipmap-mdpi": 48,
+              "mipmap-hdpi": 72,
+              "mipmap-xhdpi": 96,
+              "mipmap-xxhdpi": 144,
+              "mipmap-xxxhdpi": 192,
+          }
+          for folder, sz in legacy_sizes.items():
+              out_dir = os.path.join("app/src/main/res", folder)
+              os.makedirs(out_dir, exist_ok=True)
+              resized = sq.resize((sz, sz), Image.Resampling.LANCZOS)
+              resized.save(os.path.join(out_dir, "ic_launcher.png"), "PNG")
+
+              mask = Image.new("L", (sz, sz), 0)
+              ImageDraw.Draw(mask).ellipse((0, 0, sz - 1, sz - 1), fill=255)
+              round_im = Image.new("RGBA", (sz, sz), (0, 0, 0, 0))
+              round_im.paste(resized, (0, 0), mask)
+              round_im.save(os.path.join(out_dir, "ic_launcher_round.png"), "PNG")
+
+          # 2. Adaptive Icon Foreground (108dp canvas with logo centered in safe zone)
+          fg_sizes = {
+              "mipmap-mdpi": 108,
+              "mipmap-hdpi": 162,
+              "mipmap-xhdpi": 216,
+              "mipmap-xxhdpi": 324,
+              "mipmap-xxxhdpi": 432,
+          }
+          for folder, sz in fg_sizes.items():
+              out_dir = os.path.join("app/src/main/res", folder)
+              os.makedirs(out_dir, exist_ok=True)
+              canvas = Image.new("RGBA", (sz, sz), (6, 6, 9, 255))
+              inner = int(sz * 0.72)
+              logo = sq.resize((inner, inner), Image.Resampling.LANCZOS)
+              offset = (sz - inner) // 2
+              canvas.paste(logo, (offset, offset), logo)
+              canvas.save(os.path.join(out_dir, "ic_launcher_foreground.png"), "PNG")
+
+          # 3. Adaptive Icon Background Color & XML (Android 8 - Android 16)
+          os.makedirs("app/src/main/res/values", exist_ok=True)
+          with open("app/src/main/res/values/ic_launcher_background.xml", "w") as f:
+              f.write('<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">#060609</color>\n</resources>\n')
+
+          os.makedirs("app/src/main/res/mipmap-anydpi-v26", exist_ok=True)
+          adaptive_xml = '''<?xml version="1.0" encoding="utf-8"?>
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+              <background android:drawable="@color/ic_launcher_background" />
+              <foreground android:drawable="@mipmap/ic_launcher_foreground" />
+          </adaptive-icon>
+          '''
+          for name in ["ic_launcher.xml", "ic_launcher_round.xml"]:
+              with open(os.path.join("app/src/main/res/mipmap-anydpi-v26", name), "w") as f:
+                  f.write(adaptive_xml.strip() + "\n")
+
+          print("Generated all HD legacy and Android 8-16 adaptive icons successfully.")
+          PY
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v6
