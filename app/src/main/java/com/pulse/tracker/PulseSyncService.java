@@ -443,7 +443,7 @@ public class PulseSyncService extends Service {
                         String raw = cursor.getString(i);
                         if (raw == null || raw.trim().isEmpty()) continue;
                         String v = raw.trim().toLowerCase(Locale.ROOT);
-                        if (v.contains("2") || v.endsWith("1") && ("sim_slot".equalsIgnoreCase(key) || "phone_id".equalsIgnoreCase(key))) {
+                        if (v.contains("2") || (v.endsWith("1") && ("sim_slot".equalsIgnoreCase(key) || "phone_id".equalsIgnoreCase(key)))) {
                             return "SIM_2";
                         }
                         if (v.contains("1") || "0".equals(v)) {
