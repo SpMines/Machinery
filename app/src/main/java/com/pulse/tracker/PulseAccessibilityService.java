@@ -380,7 +380,7 @@ public class PulseAccessibilityService extends AccessibilityService {
             }
             if (detectedPartner == null && n.top < headerLimitY
                     && n.left > (int) (screenW * 0.08f) && n.right < (int) (screenW * 0.82f)) {
-                if (!isSystemUiNoise(n.text)) {
+                if (!isSystemUiNoise(n.text) && !n.cls.contains("ImageView")) {
                     detectedPartner = n.text;
                 }
             }
@@ -483,6 +483,9 @@ public class PulseAccessibilityService extends AccessibilityService {
         String t = text.toLowerCase(Locale.ROOT).trim();
         if (t.length() < 1) return true;
         return t.equals("active now") || t.startsWith("active ") || t.equals("online")
+                || t.equals("profile picture") || t.equals("profile photo")
+                || t.equals("dp") || t.equals("back") || t.equals("navigate up")
+                || t.equals("more options") || t.equals("search") || t.equals("status")
                 || t.equals("typing...") || t.equals("seen") || t.startsWith("seen ")
                 || t.equals("sent") || t.equals("delivered") || t.equals("today")
                 || t.equals("yesterday") || t.equals("message...") || t.equals("message")
