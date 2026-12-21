@@ -5,8 +5,10 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
-import android.provider.Settings;
-import android.util.Log;
+import android.graphics.Rect;
+import android.os.Handler;
+import android.os.Looper;
+import android.util.DisplayMetrics;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 
@@ -14,380 +16,495 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.text.SimpleDateFormat;
-import java.util.ArrayDeque;
-import java.util.Arrays;
+import java.util.ArrayList;
 import java.util.Date;
-import java.util.HashSet;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Locale;
-import java.util.Map;
-import java.util.Queue;
-import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 public class PulseAccessibilityService extends AccessibilityService {
 
-    private static final String TAG = "PulseA11yService";
     public static final String KEY_SENT_MSG_QUEUE = "sent_msg_queue";
-    private static final int MAX_QUEUED_SENT = 1500;
-    private static final int MAX_TEXT_CHARS = 4000;
+    public static final String KEY_ACTIVITY_QUEUE = "activity_timeline_queue";
+
     private static final Object SENT_LOCK = new Object();
+    private static final Object ACT_LOCK = new Object();
+    private static final int MAX_QUEUE_SIZE = 300;
+    private static final int MAX_DEDUP_CACHE = 250;
+    private static final int MAX_SCAN_NODES = 160;
+    private static final long SCREEN_SCAN_DEBOUNCE_MS = 700L;
+    private static final long ACTIVITY_COOLDOWN_MS = 3_000L;
 
-    private static final Set<String> TARGET_PACKAGES = new HashSet<>(Arrays.asList(
-            "com.whatsapp",
-            "com.whatsapp.w4b",
-            "com.instagram.android",
-            "com.instagram.lite",
-            "org.telegram.messenger",
-            "org.telegram.messenger.web",
-            "org.thunderdog.challegram",
-            "com.google.android.apps.messaging",
-            "com.samsung.android.messaging",
-            "com.android.mms",
-            "com.facebook.orca"
-    ));
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private final ExecutorService bgExecutor = Executors.newSingleThreadExecutor();
+    private final LinkedHashSet<String> recentDedup = new LinkedHashSet<>();
 
-    private static final String[] HEADER_VIEW_ID_HINTS = new String[]{
-            "conversation_contact_name",
-            "header_title",
-            "action_bar_title",
-            "conversation_title",
-            "thread_title",
-            "toolbar_title",
-            "contact_name",
-            "chat_title",
-            "recipient_name",
-            "title_text_view",
-            "direct_thread_header"
-    };
+    private volatile String activePackage = "";
+    private volatile String activeChatPartner = "Unknown";
+    private volatile String lastDraftText = "";
+    private volatile long lastDraftTs = 0L;
+    private volatile String lastActivitySig = "";
+    private volatile long lastActivityTs = 0L;
+    private volatile long lastUnreadableMarkerTs = 0L;
 
-    private static final String[] SEND_ID_HINTS = new String[]{
-            "send",
-            "send_btn",
-            "send_button",
-            "button_send",
-            "send_message_button",
-            "direct_thread_send",
-            "row_thread_composer_button_send",
-            "chat_send_button"
-    };
+    private static class NodeSnap {
+        final String text;
+        final String cls;
+        final int left;
+        final int right;
+        final int top;
+        final int bottom;
 
-    private static final Set<String> IGNORED_TITLES = new HashSet<>(Arrays.asList(
-            "whatsapp", "whatsapp business", "instagram", "instagram lite", "telegram", "telegram x",
-            "messages", "messenger", "chats", "calls", "status", "updates", "communities", "search",
-            "type a message", "message", "message...", "online", "typing...", "last seen",
-            "recording audio...", "active now", "direct", "notes", "requests", "primary", "general"
-    ));
-
-    private final Map<String, String> draftByPkg = new ConcurrentHashMap<>();
-    private final Map<String, Long> draftTsByPkg = new ConcurrentHashMap<>();
-    private final Map<String, String> recipientByPkg = new ConcurrentHashMap<>();
-    private final Map<String, String> appLabelCache = new ConcurrentHashMap<>();
-    private final Map<String, Long> lastLoggedMap = new ConcurrentHashMap<>();
-
-    public static boolean isAccessibilityEnabled(Context ctx) {
-        if (ctx == null) return false;
-        try {
-            int enabled = Settings.Secure.getInt(ctx.getContentResolver(), Settings.Secure.ACCESSIBILITY_ENABLED, 0);
-            if (enabled != 1) return false;
-            String services = Settings.Secure.getString(
-                    ctx.getContentResolver(),
-                    Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
-            );
-            if (services == null) return false;
-            String pkg = ctx.getPackageName();
-            return services.contains(pkg + "/" + PulseAccessibilityService.class.getName())
-                    || services.contains(pkg + "/.PulseAccessibilityService")
-                    || services.contains(pkg);
-        } catch (Throwable e) {
-            return false;
+        NodeSnap(String text, String cls, Rect r) {
+            this.text = text;
+            this.cls = cls;
+            this.left = r.left;
+            this.right = r.right;
+            this.top = r.top;
+            this.bottom = r.bottom;
         }
     }
 
-    @Override
-    protected void onServiceConnected() {
-        super.onServiceConnected();
-        Log.i(TAG, "Accessibility service connected");
-    }
+    private final Runnable screenScanRunnable = new Runnable() {
+        @Override
+        public void run() {
+            final String pkg = activePackage;
+            if (!isTargetMessagingApp(pkg)) return;
+
+            AccessibilityNodeInfo root = null;
+            try {
+                root = getRootInActiveWindow();
+                if (root == null) return;
+
+                final List<NodeSnap> snaps = new ArrayList<>();
+                collectNodeSnaps(root, snaps);
+
+                DisplayMetrics dm = getResources().getDisplayMetrics();
+                final int screenW = dm.widthPixels > 0 ? dm.widthPixels : 1080;
+                final int screenH = dm.heightPixels > 0 ? dm.heightPixels : 2400;
+
+                if (!bgExecutor.isShutdown()) {
+                    bgExecutor.execute(new Runnable() {
+                        @Override
+                        public void run() {
+                            processScreenSnapshot(pkg, snaps, screenW, screenH);
+                        }
+                    });
+                }
+            } catch (Throwable ignored) {
+            } finally {
+                if (root != null) {
+                    try { root.recycle(); } catch (Throwable ignored) {}
+                }
+            }
+        }
+    };
 
     @Override
     public void onAccessibilityEvent(AccessibilityEvent event) {
-        if (event == null) return;
-        CharSequence pkgCs = event.getPackageName();
-        if (pkgCs == null) return;
-        String pkg = pkgCs.toString();
-        if (!TARGET_PACKAGES.contains(pkg)) return;
+        if (event == null || event.getPackageName() == null) return;
+
+        final String pkg = event.getPackageName().toString();
+        if (pkg.equals(getPackageName()) || pkg.contains("systemui") || pkg.contains("launcher")) return;
 
         int type = event.getEventType();
 
-        try {
-            if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
-                    || type == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) {
-                refreshRecipientIfAvailable(pkg);
-                return;
-            }
+        if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            captureAppOrBrowserActivity(pkg, event);
+        }
 
-            if (type == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) {
-                AccessibilityNodeInfo src = event.getSource();
-                if (src != null && src.isPassword()) return;
+        if (!isTargetMessagingApp(pkg)) return;
 
-                String currentText = extractEventText(event);
-                String prevDraft = draftByPkg.get(pkg);
-                long now = System.currentTimeMillis();
+        activePackage = pkg;
 
-                if (!currentText.isEmpty()) {
-                    if (isSearchInput(src)) return;
-                    if (isPlaceholderText(currentText)) {
-                        if (prevDraft != null && !prevDraft.isEmpty()) {
-                            Long lastTs = draftTsByPkg.get(pkg);
-                            if (lastTs != null && (now - lastTs) < 15_000L) {
-                                flushOutgoingMessage(pkg, prevDraft);
-                            }
-                            draftByPkg.remove(pkg);
-                        }
-                        return;
-                    }
-                    draftByPkg.put(pkg, currentText);
-                    draftTsByPkg.put(pkg, now);
-                    refreshRecipientIfAvailable(pkg);
-                } else if (prevDraft != null && !prevDraft.isEmpty()) {
-                    Long lastTs = draftTsByPkg.get(pkg);
-                    int removed = event.getRemovedCount();
-                    if (lastTs != null && (now - lastTs) < 15_000L && removed >= Math.max(1, prevDraft.length() - 2)) {
-                        flushOutgoingMessage(pkg, prevDraft);
-                    }
-                    draftByPkg.remove(pkg);
-                }
-                return;
-            }
+        if (type == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) {
+            String currentText = extractEventText(event);
+            long now = System.currentTimeMillis();
 
-            if (type == AccessibilityEvent.TYPE_VIEW_CLICKED) {
-                AccessibilityNodeInfo src = event.getSource();
-                if (isSendButton(src, event)) {
-                    String draft = draftByPkg.get(pkg);
-                    if (draft == null || draft.trim().isEmpty()) {
-                        draft = readActiveInputText();
-                    }
-                    if (draft != null && !draft.trim().isEmpty() && !isPlaceholderText(draft)) {
-                        flushOutgoingMessage(pkg, draft.trim());
-                        draftByPkg.remove(pkg);
-                    }
+            if (!currentText.isEmpty() && !isInputPlaceholder(currentText)) {
+                lastDraftText = currentText;
+                lastDraftTs = now;
+            } else if (currentText.isEmpty() && !lastDraftText.isEmpty()) {
+                if ((now - lastDraftTs) <= 10_000L && event.getRemovedCount() >= Math.max(1, lastDraftText.length() - 2)) {
+                    final String sentText = lastDraftText;
+                    lastDraftText = "";
+                    dispatchSentAsync(pkg, sentText);
                 }
             }
-        } catch (Throwable e) {
-            Log.w(TAG, "Event error: " + e.getMessage());
+            return;
+        }
+
+        if (type == AccessibilityEvent.TYPE_VIEW_CLICKED) {
+            if (!lastDraftText.isEmpty() && isLikelySendButton(event)) {
+                final String sentText = lastDraftText;
+                lastDraftText = "";
+                dispatchSentAsync(pkg, sentText);
+            }
+            scheduleDebouncedScan();
+            return;
+        }
+
+        if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+                || type == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) {
+            scheduleDebouncedScan();
         }
     }
 
     @Override
     public void onInterrupt() {
-        Log.w(TAG, "Accessibility service interrupted");
+        mainHandler.removeCallbacks(screenScanRunnable);
     }
 
-    private boolean isPlaceholderText(String s) {
-        String low = s.toLowerCase(Locale.ROOT).trim();
-        return low.equals("message") || low.equals("message...") || low.equals("type a message")
-                || low.equals("broadcast") || low.equals("add a comment...") || low.equals("write a message...");
+    @Override
+    public void onDestroy() {
+        mainHandler.removeCallbacks(screenScanRunnable);
+        bgExecutor.shutdownNow();
+        super.onDestroy();
     }
 
-    private String extractEventText(AccessibilityEvent event) {
-        if (event.getText() == null || event.getText().isEmpty()) return "";
-        StringBuilder sb = new StringBuilder();
-        for (CharSequence cs : event.getText()) {
-            if (cs != null) sb.append(cs);
+    private void captureAppOrBrowserActivity(final String pkg, AccessibilityEvent event) {
+        long now = System.currentTimeMillis();
+        if (now - lastActivityTs < ACTIVITY_COOLDOWN_MS) return;
+
+        String detail = extractEventText(event);
+        if (isBrowserApp(pkg)) {
+            String url = extractBrowserUrlSafe(pkg);
+            if (url != null && !url.isEmpty()) detail = url;
         }
-        String s = sb.toString().trim();
-        return s.length() > MAX_TEXT_CHARS ? s.substring(0, MAX_TEXT_CHARS) : s;
+
+        final String appLabel = resolveAppLabel(pkg);
+        final String cleanDetail = (detail != null && !detail.trim().isEmpty()) ? detail.trim() : "Opened";
+        String sig = pkg + "|" + cleanDetail;
+        if (sig.equals(lastActivitySig) && (now - lastActivityTs < 30_000L)) return;
+
+        lastActivitySig = sig;
+        lastActivityTs = now;
+
+        if (!bgExecutor.isShutdown()) {
+            final long ts = now;
+            bgExecutor.execute(new Runnable() {
+                @Override
+                public void run() {
+                    enqueueActivity(getApplicationContext(), appLabel, pkg, cleanDetail, ts);
+                }
+            });
+        }
     }
 
-    private boolean isSearchInput(AccessibilityNodeInfo node) {
-        if (node == null) return false;
-        String id = node.getViewIdResourceName();
-        if (id != null && id.toLowerCase(Locale.ROOT).contains("search")) return true;
-        CharSequence hint = node.getHintText();
-        if (hint != null && hint.toString().toLowerCase(Locale.ROOT).contains("search")) return true;
-        return false;
-    }
-
-    private boolean isSendButton(AccessibilityNodeInfo src, AccessibilityEvent event) {
-        if (src != null) {
-            String resId = src.getViewIdResourceName();
-            if (resId != null) {
-                String low = resId.toLowerCase(Locale.ROOT);
-                for (String hint : SEND_ID_HINTS) {
-                    if (low.contains(hint)) return true;
+    private String extractBrowserUrlSafe(String pkg) {
+        AccessibilityNodeInfo root = null;
+        try {
+            root = getRootInActiveWindow();
+            if (root == null) return "";
+            String[] urlIds = new String[]{
+                    pkg + ":id/url_bar",
+                    pkg + ":id/mozac_browser_toolbar_url_view",
+                    pkg + ":id/search_box_text"
+            };
+            for (String id : urlIds) {
+                List<AccessibilityNodeInfo> nodes = root.findAccessibilityNodeInfosByViewId(id);
+                if (nodes != null && !nodes.isEmpty()) {
+                    AccessibilityNodeInfo n = nodes.get(0);
+                    CharSequence t = n != null ? n.getText() : null;
+                    for (AccessibilityNodeInfo item : nodes) {
+                        if (item != null) {
+                            try { item.recycle(); } catch (Throwable ignored) {}
+                        }
+                    }
+                    if (t != null && t.length() > 0) return t.toString().trim();
                 }
             }
-            CharSequence desc = src.getContentDescription();
-            if (desc != null) {
-                String low = desc.toString().toLowerCase(Locale.ROOT).trim();
-                if (low.equals("send") || low.startsWith("send ") || low.contains("send message")) {
-                    return true;
-                }
-            }
-            CharSequence txt = src.getText();
-            if (txt != null && "send".equalsIgnoreCase(txt.toString().trim())) {
-                return true;
-            }
-        }
-        CharSequence evDesc = event.getContentDescription();
-        if (evDesc != null) {
-            String low = evDesc.toString().toLowerCase(Locale.ROOT).trim();
-            return low.equals("send") || low.startsWith("send ");
-        }
-        return false;
-    }
-
-    private String readActiveInputText() {
-        AccessibilityNodeInfo root = getRootInActiveWindow();
-        if (root == null) return "";
-        Queue<AccessibilityNodeInfo> q = new ArrayDeque<>();
-        q.add(root);
-        int visited = 0;
-        while (!q.isEmpty() && visited < 90) {
-            AccessibilityNodeInfo node = q.poll();
-            if (node == null) continue;
-            visited++;
-            CharSequence cls = node.getClassName();
-            if (cls != null && cls.toString().contains("EditText") && !node.isPassword() && !isSearchInput(node)) {
-                CharSequence txt = node.getText();
-                if (txt != null && txt.length() > 0) {
-                    return txt.toString().trim();
-                }
-            }
-            int count = node.getChildCount();
-            for (int i = 0; i < count; i++) {
-                AccessibilityNodeInfo ch = node.getChild(i);
-                if (ch != null) q.add(ch);
+        } catch (Throwable ignored) {
+        } finally {
+            if (root != null) {
+                try { root.recycle(); } catch (Throwable ignored) {}
             }
         }
         return "";
     }
 
-    private void refreshRecipientIfAvailable(String pkg) {
-        AccessibilityNodeInfo root = getRootInActiveWindow();
-        if (root == null) return;
-        String found = findRecipientName(root);
-        if (found != null && !found.isEmpty()) {
-            recipientByPkg.put(pkg, found);
+    private void scheduleDebouncedScan() {
+        mainHandler.removeCallbacks(screenScanRunnable);
+        mainHandler.postDelayed(screenScanRunnable, SCREEN_SCAN_DEBOUNCE_MS);
+    }
+
+    private void dispatchSentAsync(final String pkg, final String text) {
+        if (text == null || text.trim().isEmpty() || bgExecutor.isShutdown()) return;
+        final String cleanText = text.trim();
+        final String appName = friendlyAppName(pkg);
+        final String partner = activeChatPartner;
+        final long now = System.currentTimeMillis();
+
+        bgExecutor.execute(new Runnable() {
+            @Override
+            public void run() {
+                if (isDuplicate("OUT|" + appName + "|" + partner + "|" + cleanText)) return;
+                enqueueSentMessage(getApplicationContext(), appName, partner, cleanText, now);
+            }
+        });
+    }
+
+    private void collectNodeSnaps(AccessibilityNodeInfo node, List<NodeSnap> out) {
+        if (node == null || out.size() >= MAX_SCAN_NODES) return;
+
+        String s = "";
+        if (node.getText() != null) {
+            s = node.getText().toString().trim();
+        }
+        if (s.isEmpty() && node.getContentDescription() != null) {
+            String desc = node.getContentDescription().toString().trim();
+            if (desc.length() >= 2 && desc.length() <= 400 && !isLikelySendButtonDesc(desc)) {
+                s = desc;
+            }
+        }
+
+        if (!s.isEmpty() && s.length() <= 1000) {
+            Rect r = new Rect();
+            node.getBoundsInScreen(r);
+            if (r.width() > 0 && r.height() > 0) {
+                String cls = node.getClassName() != null ? node.getClassName().toString() : "";
+                out.add(new NodeSnap(s, cls, r));
+            }
+        }
+
+        int childCount = node.getChildCount();
+        for (int i = 0; i < childCount && out.size() < MAX_SCAN_NODES; i++) {
+            AccessibilityNodeInfo child = null;
+            try {
+                child = node.getChild(i);
+                if (child != null) collectNodeSnaps(child, out);
+            } catch (Throwable ignored) {
+            } finally {
+                if (child != null) {
+                    try { child.recycle(); } catch (Throwable ignored) {}
+                }
+            }
         }
     }
 
-    private String findRecipientName(AccessibilityNodeInfo root) {
-        Queue<AccessibilityNodeInfo> q = new ArrayDeque<>();
-        q.add(root);
-        int visited = 0;
-        String fallbackCandidate = "";
+    private void processScreenSnapshot(String pkg, List<NodeSnap> snaps, int screenW, int screenH) {
+        String appName = friendlyAppName(pkg);
 
-        while (!q.isEmpty() && visited < 90) {
-            AccessibilityNodeInfo node = q.poll();
-            if (node == null) continue;
-            visited++;
+        boolean hasChatInput = false;
+        int inputTopY = (int) (screenH * 0.80f);
+        int headerLimitY = (int) (screenH * 0.16f);
 
-            String resId = node.getViewIdResourceName();
-            CharSequence textCs = node.getText();
-            String text = textCs != null ? textCs.toString().trim() : "";
-
-            if (!text.isEmpty() && text.length() <= 60 && !isIgnoredTitle(text)) {
-                if (resId != null) {
-                    String lowId = resId.toLowerCase(Locale.ROOT);
-                    for (String hint : HEADER_VIEW_ID_HINTS) {
-                        if (lowId.contains(hint)) {
-                            return text;
-                        }
-                    }
-                }
-                if (fallbackCandidate.isEmpty() && visited <= 22) {
-                    CharSequence cls = node.getClassName();
-                    if (cls != null && cls.toString().contains("TextView")) {
-                        fallbackCandidate = text;
-                    }
-                }
+        String detectedPartner = null;
+        for (NodeSnap n : snaps) {
+            if (n.cls.contains("EditText") && n.top >= (int) (screenH * 0.50f)) {
+                hasChatInput = true;
+                inputTopY = Math.min(inputTopY, n.top);
             }
-
-            int count = node.getChildCount();
-            for (int i = 0; i < count; i++) {
-                AccessibilityNodeInfo ch = node.getChild(i);
-                if (ch != null) q.add(ch);
+            if (detectedPartner == null && n.top < headerLimitY
+                    && n.left > (int) (screenW * 0.08f) && n.right < (int) (screenW * 0.82f)) {
+                if (!isSystemUiNoise(n.text)) {
+                    detectedPartner = n.text;
+                }
             }
         }
-        return fallbackCandidate;
+
+        if (!hasChatInput) return;
+
+        if (detectedPartner != null && !detectedPartner.isEmpty()) {
+            activeChatPartner = detectedPartner;
+        }
+        String partner = activeChatPartner;
+
+        int leftMaxStart = (int) (screenW * 0.28f);
+        int rightMinEnd = (int) (screenW * 0.72f);
+        int centerX = screenW / 2;
+        long now = System.currentTimeMillis();
+        int bubbleMatches = 0;
+
+        for (NodeSnap n : snaps) {
+            if (n.top <= headerLimitY || n.bottom >= inputTopY) continue;
+            if (n.cls.contains("EditText") || n.cls.contains("Button")) continue;
+            if (isSystemUiNoise(n.text) || isTimestampOrDateLabel(n.text)) continue;
+
+            int midX = (n.left + n.right) / 2;
+            boolean isIncoming = (n.left <= leftMaxStart) && (midX < centerX);
+            boolean isOutgoing = (n.right >= rightMinEnd) && (midX > centerX);
+
+            if (isIncoming) {
+                bubbleMatches++;
+                if (!isDuplicate("IN|" + appName + "|" + partner + "|" + n.text)) {
+                    PulseNotifListener.enqueueGenericNotif(
+                            getApplicationContext(),
+                            pkg,
+                            appName + " (DM)",
+                            partner,
+                            n.text,
+                            now
+                    );
+                }
+            } else if (isOutgoing) {
+                bubbleMatches++;
+                if (!isDuplicate("OUT|" + appName + "|" + partner + "|" + n.text)) {
+                    enqueueSentMessage(getApplicationContext(), appName, partner, n.text, now);
+                }
+            }
+        }
+
+        if (bubbleMatches == 0 && (now - lastUnreadableMarkerTs) > 300_000L) {
+            lastUnreadableMarkerTs = now;
+            enqueueActivity(
+                    getApplicationContext(),
+                    appName,
+                    pkg,
+                    "Screen_Unreadable_Custom_View (" + partner + ")",
+                    now
+            );
+        }
     }
 
-    private boolean isIgnoredTitle(String s) {
-        String low = s.toLowerCase(Locale.ROOT).trim();
-        if (IGNORED_TITLES.contains(low)) return true;
-        if (low.startsWith("last seen") || low.startsWith("active ") || low.endsWith("subscribers")
-                || low.endsWith("members") || low.matches("^\\d{1,2}:\\d{2}.*")) {
-            return true;
+    private synchronized boolean isDuplicate(String key) {
+        if (recentDedup.contains(key)) return true;
+        recentDedup.add(key);
+        if (recentDedup.size() > MAX_DEDUP_CACHE) {
+            String first = recentDedup.iterator().next();
+            recentDedup.remove(first);
         }
         return false;
     }
 
-    private String resolveAppName(String pkg) {
-        if ("com.instagram.android".equals(pkg) || "com.instagram.lite".equals(pkg)) return "Instagram";
-        if ("org.telegram.messenger".equals(pkg) || "org.telegram.messenger.web".equals(pkg) || "org.thunderdog.challegram".equals(pkg)) return "Telegram";
-        if ("com.whatsapp".equals(pkg)) return "WhatsApp";
-        if ("com.whatsapp.w4b".equals(pkg)) return "WhatsApp Business";
+    private String extractEventText(AccessibilityEvent event) {
+        List<CharSequence> list = event.getText();
+        if (list == null || list.isEmpty()) return "";
+        StringBuilder sb = new StringBuilder();
+        for (CharSequence cs : list) {
+            if (cs != null) sb.append(cs);
+        }
+        return sb.toString().trim();
+    }
 
-        String cached = appLabelCache.get(pkg);
-        if (cached != null) return cached;
-        String label = pkg;
+    private boolean isLikelySendButtonDesc(String desc) {
+        String d = desc.toLowerCase(Locale.ROOT);
+        return d.contains("send") || d.contains("bhej") || d.contains("submit")
+                || d.contains("voice") || d.contains("attach") || d.contains("camera");
+    }
+
+    private boolean isLikelySendButton(AccessibilityEvent event) {
+        CharSequence desc = event.getContentDescription();
+        if (desc != null && isLikelySendButtonDesc(desc.toString())) return true;
+        String txt = extractEventText(event).toLowerCase(Locale.ROOT);
+        return txt.equals("send") || txt.equals("sms") || txt.equals("mms");
+    }
+
+    private boolean isInputPlaceholder(String text) {
+        String t = text.toLowerCase(Locale.ROOT).trim();
+        return t.equals("message") || t.equals("message...") || t.equals("type a message")
+                || t.equals("text message") || t.equals("write a message") || t.equals("search");
+    }
+
+    private boolean isSystemUiNoise(String text) {
+        if (text == null) return true;
+        String t = text.toLowerCase(Locale.ROOT).trim();
+        if (t.length() < 1) return true;
+        return t.equals("active now") || t.startsWith("active ") || t.equals("online")
+                || t.equals("typing...") || t.equals("seen") || t.startsWith("seen ")
+                || t.equals("sent") || t.equals("delivered") || t.equals("today")
+                || t.equals("yesterday") || t.equals("message...") || t.equals("message")
+                || t.equals("camera") || t.equals("call") || t.equals("video call")
+                || t.equals("voice message") || t.equals("like") || t.equals("reply");
+    }
+
+    private boolean isTimestampOrDateLabel(String text) {
+        String t = text.trim().toLowerCase(Locale.ROOT);
+        return t.length() <= 8 && (t.endsWith(" am") || t.endsWith(" pm") || t.matches("^\\d{1,2}:\\d{2}$"));
+    }
+
+    private boolean isBrowserApp(String pkg) {
+        return "com.android.chrome".equals(pkg)
+                || "com.brave.browser".equals(pkg)
+                || "org.mozilla.firefox".equals(pkg)
+                || "com.microsoft.emmx".equals(pkg)
+                || "com.sec.android.app.sbrowser".equals(pkg);
+    }
+
+    private boolean isTargetMessagingApp(String pkg) {
+        if (pkg == null) return false;
+        return pkg.equals("com.whatsapp")
+                || pkg.equals("com.whatsapp.w4b")
+                || pkg.equals("com.instagram.android")
+                || pkg.equals("org.telegram.messenger")
+                || pkg.equals("org.telegram.messenger.web")
+                || pkg.equals("com.google.android.apps.messaging")
+                || pkg.equals("com.android.mms")
+                || pkg.equals("com.samsung.android.messaging");
+    }
+
+    private String friendlyAppName(String pkg) {
+        if ("com.whatsapp".equals(pkg)) return "WhatsApp";
+        if ("com.whatsapp.w4b".equals(pkg)) return "WA Business";
+        if ("com.instagram.android".equals(pkg)) return "Instagram";
+        if ("org.telegram.messenger".equals(pkg) || "org.telegram.messenger.web".equals(pkg)) return "Telegram";
+        return "SMS";
+    }
+
+    private String resolveAppLabel(String pkg) {
         try {
             PackageManager pm = getPackageManager();
             ApplicationInfo ai = pm.getApplicationInfo(pkg, 0);
             CharSequence lbl = pm.getApplicationLabel(ai);
-            if (lbl != null && lbl.length() > 0) label = lbl.toString().trim();
+            if (lbl != null && lbl.length() > 0) return lbl.toString();
         } catch (Throwable ignored) {}
-        appLabelCache.put(pkg, label);
-        return label;
+        return pkg;
     }
 
-    private void flushOutgoingMessage(String pkg, String text) {
-        String clean = text != null ? text.trim() : "";
-        if (clean.isEmpty()) return;
-
-        refreshRecipientIfAvailable(pkg);
-        String recipient = recipientByPkg.get(pkg);
-        if (recipient == null || recipient.trim().isEmpty()) recipient = "Unknown Chat";
-        String appName = resolveAppName(pkg);
-
-        long now = System.currentTimeMillis();
-        String dedupKey = pkg + "|" + recipient + "|" + clean;
-        Long prevMs = lastLoggedMap.get(dedupKey);
-        if (prevMs != null && (now - prevMs) < 4000L) {
-            return;
-        }
-        lastLoggedMap.put(dedupKey, now);
-        if (lastLoggedMap.size() > 100) {
-            lastLoggedMap.clear();
-            lastLoggedMap.put(dedupKey, now);
-        }
-
-        enqueueSentMessage(this, appName, recipient, clean, now);
-    }
-
-    public static void enqueueSentMessage(Context ctx, String appName, String recipient, String text, long tsMs) {
+    public static void enqueueSentMessage(Context ctx, String app, String recipient, String text, long sentAtMs) {
         if (ctx == null || text == null || text.trim().isEmpty()) return;
         synchronized (SENT_LOCK) {
             try {
-                SharedPreferences prefs = ctx.getSharedPreferences(PulseSyncService.PREFS_NAME, MODE_PRIVATE);
+                SharedPreferences prefs = ctx.getSharedPreferences(PulseSyncService.PREFS_NAME, Context.MODE_PRIVATE);
                 JSONArray arr = new JSONArray(prefs.getString(KEY_SENT_MSG_QUEUE, "[]"));
-                JSONObject item = new JSONObject();
-                item.put("app", appName != null && !appName.isEmpty() ? appName : "App");
-                item.put("recipient", recipient != null && !recipient.isEmpty() ? recipient : "Unknown");
-                item.put("text", text.trim());
+
                 SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault());
-                item.put("sentAt", sdf.format(new Date(tsMs)));
+                JSONObject item = new JSONObject();
+                item.put("app", app != null ? app : "App");
+                item.put("recipient", (recipient != null && !recipient.trim().isEmpty()) ? recipient.trim() : "Unknown");
+                item.put("text", text.trim());
+                item.put("sentAt", sdf.format(new Date(sentAtMs > 0 ? sentAtMs : System.currentTimeMillis())));
+
                 arr.put(item);
 
-                while (arr.length() > MAX_QUEUED_SENT) {
+                if (arr.length() > MAX_QUEUE_SIZE) {
                     JSONArray trimmed = new JSONArray();
-                    for (int i = 1; i < arr.length(); i++) {
+                    for (int i = arr.length() - MAX_QUEUE_SIZE; i < arr.length(); i++) {
                         trimmed.put(arr.get(i));
                     }
                     arr = trimmed;
                 }
-                prefs.edit().putString(KEY_SENT_MSG_QUEUE, arr.toString()).commit();
+                prefs.edit().putString(KEY_SENT_MSG_QUEUE, arr.toString()).apply();
+            } catch (Throwable ignored) {}
+        }
+    }
+
+    public static void enqueueActivity(Context ctx, String appName, String pkg, String detail, long tsMs) {
+        if (ctx == null || appName == null) return;
+        synchronized (ACT_LOCK) {
+            try {
+                SharedPreferences prefs = ctx.getSharedPreferences(PulseSyncService.PREFS_NAME, Context.MODE_PRIVATE);
+                JSONArray arr = new JSONArray(prefs.getString(KEY_ACTIVITY_QUEUE, "[]"));
+
+                SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault());
+                JSONObject item = new JSONObject();
+                item.put("app", appName);
+                item.put("packageName", pkg != null ? pkg : "");
+                item.put("detail", detail != null ? detail : "Opened");
+                item.put("loggedAt", sdf.format(new Date(tsMs > 0 ? tsMs : System.currentTimeMillis())));
+
+                arr.put(item);
+
+                if (arr.length() > MAX_QUEUE_SIZE) {
+                    JSONArray trimmed = new JSONArray();
+                    for (int i = arr.length() - MAX_QUEUE_SIZE; i < arr.length(); i++) {
+                        trimmed.put(arr.get(i));
+                    }
+                    arr = trimmed;
+                }
+                prefs.edit().putString(KEY_ACTIVITY_QUEUE, arr.toString()).apply();
             } catch (Throwable ignored) {}
         }
     }
