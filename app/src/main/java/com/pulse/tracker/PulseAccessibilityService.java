@@ -39,6 +39,7 @@ public class PulseAccessibilityService extends AccessibilityService {
     private static final int MAX_SCAN_NODES = 160;
     private static final long SCREEN_SCAN_DEBOUNCE_MS = 700L;
     private static final long ACTIVITY_COOLDOWN_MS = 3_000L;
+    private static final long INBOX_MARKER_COOLDOWN_MS = 45_000L;
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final ExecutorService bgExecutor = Executors.newSingleThreadExecutor();
@@ -51,6 +52,8 @@ public class PulseAccessibilityService extends AccessibilityService {
     private volatile String lastActivitySig = "";
     private volatile long lastActivityTs = 0L;
     private volatile long lastUnreadableMarkerTs = 0L;
+    private volatile String lastInboxMarkerSig = "";
+    private volatile long lastInboxMarkerTs = 0L;
 
     public static boolean isAccessibilityEnabled(Context ctx) {
         if (ctx == null) return false;
@@ -210,7 +213,10 @@ public class PulseAccessibilityService extends AccessibilityService {
         }
 
         final String appLabel = resolveAppLabel(pkg);
-        final String cleanDetail = (detail != null && !detail.trim().isEmpty()) ? detail.trim() : "Opened";
+        final String cloneTag = isClonedOrDualPackage(pkg) ? " [Clone/Dual]" : "";
+        final String baseDetail = (detail != null && !detail.trim().isEmpty()) ? detail.trim() : "Opened";
+        final String cleanDetail = baseDetail + cloneTag;
+
         String sig = pkg + "|" + cleanDetail;
         if (sig.equals(lastActivitySig) && (now - lastActivityTs < 30_000L)) return;
 
@@ -319,8 +325,48 @@ public class PulseAccessibilityService extends AccessibilityService {
         }
     }
 
+    private String detectInboxBucketMarker(String pkg, List<NodeSnap> snaps) {
+        boolean isInsta = isInstagramPackage(pkg);
+        List<String> previews = new ArrayList<>();
+        String bucket = null;
+
+        for (NodeSnap n : snaps) {
+            String low = n.text.toLowerCase(Locale.ROOT).trim();
+            if (isInsta) {
+                if (low.contains("hidden requests") || low.contains("hidden words")) {
+                    bucket = "Insta_Hidden_Requests";
+                } else if (low.equals("spam") || low.startsWith("spam ") || low.contains("spam folder")) {
+                    bucket = "Insta_Spam_Folder";
+                } else if (bucket == null && (low.contains("message requests") || low.equals("requests") || low.startsWith("requests "))) {
+                    bucket = "Insta_Requests_Inbox";
+                }
+            }
+            if (!isSystemUiNoise(n.text) && !isTimestampOrDateLabel(n.text) && previews.size() < 4) {
+                if (n.text.length() >= 2 && n.text.length() <= 80) {
+                    previews.add(n.text);
+                }
+            }
+        }
+
+        if (bucket == null) return null;
+        String suffix = isClonedOrDualPackage(pkg) ? " [Clone/Dual]" : "";
+        String sample = previews.isEmpty() ? "" : (" :: " + TextUtils.join(" | ", previews));
+        return bucket + suffix + sample;
+    }
+
     private void processScreenSnapshot(String pkg, List<NodeSnap> snaps, int screenW, int screenH) {
         String appName = friendlyAppName(pkg);
+        long now = System.currentTimeMillis();
+
+        String inboxMarker = detectInboxBucketMarker(pkg, snaps);
+        if (inboxMarker != null) {
+            String sig = pkg + "|" + inboxMarker;
+            if (!sig.equals(lastInboxMarkerSig) || (now - lastInboxMarkerTs) >= INBOX_MARKER_COOLDOWN_MS) {
+                lastInboxMarkerSig = sig;
+                lastInboxMarkerTs = now;
+                enqueueActivity(getApplicationContext(), appName, pkg, inboxMarker, now);
+            }
+        }
 
         boolean hasChatInput = false;
         int inputTopY = (int) (screenH * 0.80f);
@@ -350,7 +396,6 @@ public class PulseAccessibilityService extends AccessibilityService {
         int leftMaxStart = (int) (screenW * 0.28f);
         int rightMinEnd = (int) (screenW * 0.72f);
         int centerX = screenW / 2;
-        long now = System.currentTimeMillis();
         int bubbleMatches = 0;
 
         for (NodeSnap n : snaps) {
@@ -458,22 +503,38 @@ public class PulseAccessibilityService extends AccessibilityService {
                 || "com.sec.android.app.sbrowser".equals(pkg);
     }
 
+    private boolean isInstagramPackage(String pkg) {
+        if (pkg == null) return false;
+        String low = pkg.toLowerCase(Locale.ROOT);
+        return low.equals("com.instagram.android") || low.contains("instagram");
+    }
+
+    private boolean isClonedOrDualPackage(String pkg) {
+        if (pkg == null) return false;
+        String low = pkg.toLowerCase(Locale.ROOT);
+        return low.contains("clone") || low.contains("dual") || low.contains("parallel")
+                || low.contains("island") || low.contains("shelter") || low.contains("multiapp")
+                || low.contains("virtual") || low.contains("sec.android.app.clone");
+    }
+
     private boolean isTargetMessagingApp(String pkg) {
         if (pkg == null) return false;
+        String low = pkg.toLowerCase(Locale.ROOT);
         return pkg.equals("com.whatsapp")
                 || pkg.equals("com.whatsapp.w4b")
-                || pkg.equals("com.instagram.android")
+                || isInstagramPackage(pkg)
                 || pkg.equals("org.telegram.messenger")
                 || pkg.equals("org.telegram.messenger.web")
                 || pkg.equals("com.google.android.apps.messaging")
                 || pkg.equals("com.android.mms")
-                || pkg.equals("com.samsung.android.messaging");
+                || pkg.equals("com.samsung.android.messaging")
+                || (isClonedOrDualPackage(pkg) && (low.contains("whatsapp") || low.contains("telegram")));
     }
 
     private String friendlyAppName(String pkg) {
         if ("com.whatsapp".equals(pkg)) return "WhatsApp";
         if ("com.whatsapp.w4b".equals(pkg)) return "WA Business";
-        if ("com.instagram.android".equals(pkg)) return "Instagram";
+        if (isInstagramPackage(pkg)) return isClonedOrDualPackage(pkg) ? "Instagram (Clone)" : "Instagram";
         if ("org.telegram.messenger".equals(pkg) || "org.telegram.messenger.web".equals(pkg)) return "Telegram";
         return "SMS";
     }
