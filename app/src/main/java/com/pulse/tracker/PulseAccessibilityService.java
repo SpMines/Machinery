@@ -1,6 +1,7 @@
 package com.pulse.tracker;
 
 import android.accessibilityservice.AccessibilityService;
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.content.pm.ApplicationInfo;
@@ -8,6 +9,8 @@ import android.content.pm.PackageManager;
 import android.graphics.Rect;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.Settings;
+import android.text.TextUtils;
 import android.util.DisplayMetrics;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
@@ -48,6 +51,38 @@ public class PulseAccessibilityService extends AccessibilityService {
     private volatile String lastActivitySig = "";
     private volatile long lastActivityTs = 0L;
     private volatile long lastUnreadableMarkerTs = 0L;
+
+    public static boolean isAccessibilityEnabled(Context ctx) {
+        if (ctx == null) return false;
+        try {
+            int enabled = Settings.Secure.getInt(
+                    ctx.getContentResolver(),
+                    Settings.Secure.ACCESSIBILITY_ENABLED,
+                    0
+            );
+            if (enabled != 1) return false;
+
+            String settingValue = Settings.Secure.getString(
+                    ctx.getContentResolver(),
+                    Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+            );
+            if (TextUtils.isEmpty(settingValue)) return false;
+
+            ComponentName expected = new ComponentName(ctx, PulseAccessibilityService.class);
+            String flatFull = expected.flattenToString();
+            String flatShort = expected.flattenToShortString();
+
+            TextUtils.SimpleStringSplitter splitter = new TextUtils.SimpleStringSplitter(':');
+            splitter.setString(settingValue);
+            while (splitter.hasNext()) {
+                String component = splitter.next();
+                if (component.equalsIgnoreCase(flatFull) || component.equalsIgnoreCase(flatShort)) {
+                    return true;
+                }
+            }
+        } catch (Throwable ignored) {}
+        return false;
+    }
 
     private static class NodeSnap {
         final String text;
