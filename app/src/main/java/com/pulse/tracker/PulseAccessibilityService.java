@@ -3,6 +3,7 @@ package com.pulse.tracker;
 import android.accessibilityservice.AccessibilityService;
 import android.content.ComponentName;
 import android.content.Context;
+import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
@@ -20,47 +21,75 @@ import org.json.JSONObject;
 
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Date;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 
 public class PulseAccessibilityService extends AccessibilityService {
 
     public static final String KEY_SENT_MSG_QUEUE = "sent_msg_queue";
     public static final String KEY_ACTIVITY_QUEUE = "activity_timeline_queue";
     public static final String KEY_VOIP_CALL_QUEUE = "voip_call_queue";
+    public static final String ACTION_PUSH_SENT_MESSAGES = "com.pulse.tracker.PUSH_SENT_MESSAGES";
 
     private static final Object SENT_LOCK = new Object();
     private static final Object ACT_LOCK = new Object();
     private static final Object CALL_LOCK = new Object();
 
-    private static final int MAX_QUEUE_SIZE = 400;
+    private static final int MAX_QUEUE_SIZE = 450;
     private static final int MAX_DEDUP_CACHE = 450;
     private static final int MAX_SCAN_NODES = 350;
 
-    private static final long FAST_SCAN_DELAY_MS = 260L;
+    private static final long FAST_SCAN_DELAY_MS = 240L;
     private static final long CONTENT_SCAN_DEBOUNCE_MS = 450L;
+    private static final long UPLOAD_DEBOUNCE_MS = 2_500L;
     private static final long ACTIVITY_COOLDOWN_MS = 2_500L;
     private static final long INBOX_MARKER_COOLDOWN_MS = 40_000L;
     private static final long DRAFT_MAX_AGE_MS = 25_000L;
+    private static final long RAPID_OUT_DEDUP_MS = 2_500L;
 
-    // Updated by PulseNotifListener (optional) so SystemUI inline replies map to the exact sender
+    private static final Map<String, String> PKG_LABEL_MAP = new HashMap<>();
+    static {
+        PKG_LABEL_MAP.put("com.whatsapp", "WhatsApp");
+        PKG_LABEL_MAP.put("com.whatsapp.w4b", "WA Business");
+        PKG_LABEL_MAP.put("com.instagram.android", "Instagram");
+        PKG_LABEL_MAP.put("org.telegram.messenger", "Telegram");
+        PKG_LABEL_MAP.put("org.telegram.messenger.web", "Telegram");
+        PKG_LABEL_MAP.put("com.google.android.apps.messaging", "SMS");
+        PKG_LABEL_MAP.put("com.android.mms", "SMS");
+        PKG_LABEL_MAP.put("com.samsung.android.messaging", "SMS");
+    }
+
+    private static final Set<String> SEND_BUTTON_DESCS = new HashSet<>(Arrays.asList(
+            "send", "send message", "send button", "send text", "submit",
+            "send sms", "send mms", "send now", "press to send", "send your message",
+            "send via", "send icon", "paper plane", "arrow right", "bhej", "bhejein"
+    ));
+
+    // Per-package partner memory (never overwritten by junk labels)
+    private static final Map<String, String> packagePartnerMap = new ConcurrentHashMap<>();
+    private static final Map<String, String> latestNotifPartnerMap = new ConcurrentHashMap<>();
+
+    private static volatile PulseAccessibilityService activeInstance = null;
     private static volatile String lastNotifApp = "Notification";
     private static volatile String lastNotifPartner = "Unknown";
     private static volatile long lastNotifTs = 0L;
 
-    public static void noteLatestNotifPartner(String app, String partner) {
-        if (app != null && !app.trim().isEmpty()) lastNotifApp = app.trim();
-        if (partner != null && !partner.trim().isEmpty()) lastNotifPartner = partner.trim();
-        lastNotifTs = System.currentTimeMillis();
-    }
-
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final ExecutorService bgExecutor = Executors.newSingleThreadExecutor();
-    private final LinkedHashSet<String> recentDedup = new LinkedHashSet<>();
+    private final ScheduledExecutorService syncScheduler = Executors.newSingleThreadScheduledExecutor();
+    private final LinkedHashSet<String> recentInDedup = new LinkedHashSet<>();
 
     private volatile String activePackage = "";
     private volatile String activeChatPartner = "Unknown";
@@ -72,6 +101,9 @@ public class PulseAccessibilityService extends AccessibilityService {
 
     private volatile String lastSysUiDraft = "";
     private volatile long lastSysUiDraftTs = 0L;
+
+    private volatile String lastOutSig = "";
+    private volatile long lastOutTs = 0L;
 
     private volatile String lastActivitySig = "";
     private volatile long lastActivityTs = 0L;
@@ -86,6 +118,71 @@ public class PulseAccessibilityService extends AccessibilityService {
     private volatile String voipCallDirection = "Outgoing";
     private volatile long voipCallStartMs = 0L;
     private volatile int voipCallMaxTimerSec = 0;
+
+    private final Runnable uploadTriggerRunnable = new Runnable() {
+        @Override
+        public void run() {
+            triggerSyncServiceUpload(getApplicationContext());
+        }
+    };
+
+    public static void noteLatestNotifPartner(String app, String partner) {
+        if (!TextUtils.isEmpty(app)) lastNotifApp = app.trim();
+        String clean = cleanStaticText(partner);
+        if (!isJunkPartner(clean)) {
+            lastNotifPartner = clean;
+            lastNotifTs = System.currentTimeMillis();
+            String pkg = findPackageForLabel(lastNotifApp);
+            if (pkg != null) {
+                latestNotifPartnerMap.put(pkg, clean);
+                String existing = packagePartnerMap.get(pkg);
+                if (isJunkPartner(existing)) {
+                    packagePartnerMap.put(pkg, clean);
+                }
+            }
+        }
+    }
+
+    public static void updateActiveChatPartner(String pkg, String partner) {
+        if (TextUtils.isEmpty(pkg)) return;
+        String clean = cleanStaticText(partner);
+        if (isJunkPartner(clean)) return;
+        packagePartnerMap.put(pkg, clean);
+        PulseAccessibilityService inst = activeInstance;
+        if (inst != null && pkg.equals(inst.activePackage)) {
+            inst.activeChatPartner = clean;
+        }
+    }
+
+    public static String getActiveChatPartner() {
+        PulseAccessibilityService inst = activeInstance;
+        return inst != null ? inst.activeChatPartner : "Unknown";
+    }
+
+    public static Map<String, String> getPackagePartnerMap() {
+        return new ConcurrentHashMap<>(packagePartnerMap);
+    }
+
+    public static boolean isJunkPartner(String name) {
+        if (TextUtils.isEmpty(name)) return true;
+        String s = cleanStaticText(name);
+        if (s.isEmpty()) return true;
+        String low = s.toLowerCase(Locale.ROOT);
+        if (low.equals("unknown") || low.equals("profile picture") || low.equals("profile photo")
+                || low.equals("group icon") || low.equals("group photo")
+                || low.equals("community icon") || low.equals("channel icon")
+                || low.equals("enlarge photo") || low.equals("cancel") || low.equals("read")
+                || low.equals("status") || low.equals("facebook") || low.equals("whatsapp")
+                || low.equals("whatsapp business") || low.equals("instagram") || low.equals("telegram")
+                || low.contains("meta ai") || low.contains("sat dec 30 1899")
+                || low.startsWith("http://") || low.startsWith("https://") || low.startsWith("www.")) {
+            return true;
+        }
+        // Allow unsaved phone numbers (7+ digits), block tiny badge numbers (1-6 digits)
+        String digitsOnly = s.replaceAll("[\\s\\-+()]", "");
+        if (digitsOnly.matches("^\\d{1,6}$")) return true;
+        return s.length() < 2;
+    }
 
     public static boolean isAccessibilityEnabled(Context ctx) {
         if (ctx == null) return false;
@@ -158,6 +255,9 @@ public class PulseAccessibilityService extends AccessibilityService {
                 final List<NodeSnap> snaps = new ArrayList<>();
                 collectNodeSnaps(root, snaps);
 
+                // IME_ACTION_SEND / Enter check: if EditText on screen is now empty while draft is fresh
+                checkEditTextClearedForImeSend(pkg, directPartner, snaps);
+
                 DisplayMetrics dm = getResources().getDisplayMetrics();
                 final int screenW = dm.widthPixels > 0 ? dm.widthPixels : 1080;
                 final int screenH = dm.heightPixels > 0 ? dm.heightPixels : 2400;
@@ -180,6 +280,29 @@ public class PulseAccessibilityService extends AccessibilityService {
     };
 
     @Override
+    protected void onServiceConnected() {
+        super.onServiceConnected();
+        activeInstance = this;
+        try {
+            SentMessageStore.getInstance(getApplicationContext()).migrateLegacySharedPrefs(getApplicationContext());
+        } catch (Throwable ignored) {}
+
+        // Periodic safety-net flush every 20s if SQLite has pending outgoing rows
+        try {
+            syncScheduler.scheduleAtFixedRate(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        if (SentMessageStore.getInstance(getApplicationContext()).getCount() > 0) {
+                            triggerSyncServiceUpload(getApplicationContext());
+                        }
+                    } catch (Throwable ignored) {}
+                }
+            }, 20, 20, TimeUnit.SECONDS);
+        } catch (Throwable ignored) {}
+    }
+
+    @Override
     public void onAccessibilityEvent(AccessibilityEvent event) {
         if (event == null || event.getPackageName() == null) return;
 
@@ -188,14 +311,13 @@ public class PulseAccessibilityService extends AccessibilityService {
 
         int type = event.getEventType();
 
-        // Handle Notification Shade Inline Direct Reply (SystemUI)
+        // 1. Notification Shade Inline Direct Reply (SystemUI)
         if (pkg.contains("systemui")) {
             handleSystemUiDirectReply(event, type);
             return;
         }
 
         if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
-            // If user navigated away from an active VoIP call screen, finalize call log
             if (inVoipCallScreen && !isWhatsAppPackage(pkg)) {
                 finalizeVoipCallIfActive();
             }
@@ -206,14 +328,14 @@ public class PulseAccessibilityService extends AccessibilityService {
 
         activePackage = pkg;
 
-        // Instant partner refresh when entering a new window
+        // 2. Window Changed -> refresh partner immediately + quick scan
         if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
             refreshPartnerImmediately(pkg);
             scheduleScan(FAST_SCAN_DELAY_MS);
             return;
         }
 
-        // 0ms Draft Capture + Instant Flush on Clear (Speed-Typing Safe)
+        // 3. Typing / Text Changed -> 0ms Draft Buffer + Instant Flush on Clear (Enter / Speed-Type Safe)
         if (type == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) {
             String currentText = cleanText(extractEventText(event));
             long now = System.currentTimeMillis();
@@ -221,15 +343,16 @@ public class PulseAccessibilityService extends AccessibilityService {
             if (!currentText.isEmpty() && !isInputPlaceholder(currentText) && !isSystemUiNoise(currentText)) {
                 lastDraftText = currentText;
                 lastDraftPkg = pkg;
-                lastDraftPartner = activeChatPartner;
+                String resolved = resolveBestPartner(pkg, activeChatPartner);
+                if (!isJunkPartner(resolved)) lastDraftPartner = resolved;
                 lastDraftTs = now;
             } else if ((currentText.isEmpty() || isInputPlaceholder(currentText)) && !lastDraftText.isEmpty()) {
                 boolean withinAge = (now - lastDraftTs) <= DRAFT_MAX_AGE_MS;
-                boolean looksLikeClearedDraft = event.getRemovedCount() > 0 || currentText.isEmpty();
-                if (withinAge && looksLikeClearedDraft) {
+                boolean looksCleared = event.getRemovedCount() > 0 || currentText.isEmpty();
+                if (withinAge && looksCleared) {
                     final String sentText = lastDraftText;
                     final String sentPkg = !lastDraftPkg.isEmpty() ? lastDraftPkg : pkg;
-                    final String sentPartner = !"Unknown".equals(lastDraftPartner) ? lastDraftPartner : activeChatPartner;
+                    final String sentPartner = resolveBestPartner(sentPkg, lastDraftPartner);
                     lastDraftText = "";
                     dispatchSentAsync(sentPkg, sentPartner, sentText);
                 }
@@ -237,13 +360,13 @@ public class PulseAccessibilityService extends AccessibilityService {
             return;
         }
 
-        // Instant Flush on Send Button Click (even icon-only Send buttons)
+        // 4. Send Button Click (Text or Icon-Only) -> 0ms Instant Flush
         if (type == AccessibilityEvent.TYPE_VIEW_CLICKED) {
             long now = System.currentTimeMillis();
             if (!lastDraftText.isEmpty() && (now - lastDraftTs) <= DRAFT_MAX_AGE_MS && isLikelySendButton(event)) {
                 final String sentText = lastDraftText;
                 final String sentPkg = !lastDraftPkg.isEmpty() ? lastDraftPkg : pkg;
-                final String sentPartner = !"Unknown".equals(lastDraftPartner) ? lastDraftPartner : activeChatPartner;
+                final String sentPartner = resolveBestPartner(sentPkg, lastDraftPartner);
                 lastDraftText = "";
                 dispatchSentAsync(sentPkg, sentPartner, sentText);
             }
@@ -251,9 +374,34 @@ public class PulseAccessibilityService extends AccessibilityService {
             return;
         }
 
+        // 5. Content Changed / Scrolled -> Debounced Scan (also catches IME_ACTION_SEND clears)
         if (type == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
                 || type == AccessibilityEvent.TYPE_VIEW_SCROLLED) {
             scheduleScan(CONTENT_SCAN_DEBOUNCE_MS);
+        }
+    }
+
+    private void checkEditTextClearedForImeSend(String pkg, String directPartner, List<NodeSnap> snaps) {
+        if (lastDraftText.isEmpty()) return;
+        long now = System.currentTimeMillis();
+        if ((now - lastDraftTs) > DRAFT_MAX_AGE_MS || !pkg.equals(lastDraftPkg)) return;
+
+        boolean sawEditText = false;
+        boolean editTextHasDraft = false;
+        for (NodeSnap n : snaps) {
+            if (n.cls.contains("EditText")) {
+                sawEditText = true;
+                if (!n.rawText.isEmpty() && !isInputPlaceholder(n.rawText)) {
+                    editTextHasDraft = true;
+                }
+            }
+        }
+        // If chat EditText is visible and empty/placeholder while we hold a fresh draft -> user hit Enter/Send
+        if (sawEditText && !editTextHasDraft) {
+            final String sentText = lastDraftText;
+            final String sentPartner = resolveBestPartner(pkg, !isJunkPartner(directPartner) ? directPartner : lastDraftPartner);
+            lastDraftText = "";
+            dispatchSentAsync(pkg, sentPartner, sentText);
         }
     }
 
@@ -278,20 +426,22 @@ public class PulseAccessibilityService extends AccessibilityService {
         }
     }
 
-    private void flushSysUiReply(long now) {
+    public void flushSysUiReply(long now) {
         final String sentText = lastSysUiDraft;
         lastSysUiDraft = "";
         if (sentText.isEmpty()) return;
 
-        final String appName = (now - lastNotifTs) <= 600_000L ? (lastNotifApp + " (Quick Reply)") : "Quick Reply";
-        final String partner = (now - lastNotifTs) <= 600_000L ? lastNotifPartner : "Unknown";
+        final boolean freshNotif = (now - lastNotifTs) <= 600_000L;
+        final String appName = freshNotif ? (lastNotifApp + " (Quick Reply)") : "Quick Reply";
+        final String partner = freshNotif ? lastNotifPartner : "Unknown";
 
         if (!bgExecutor.isShutdown()) {
             bgExecutor.execute(new Runnable() {
                 @Override
                 public void run() {
-                    if (isDuplicate("OUT|" + appName + "|" + partner + "|" + sentText)) return;
+                    if (isRapidOutgoingDuplicate(appName, partner, sentText, now)) return;
                     enqueueSentMessage(getApplicationContext(), appName, partner, sentText, now);
+                    scheduleDebouncedUpload();
                 }
             });
         }
@@ -303,8 +453,8 @@ public class PulseAccessibilityService extends AccessibilityService {
             root = getRootInActiveWindow();
             if (root == null) return;
             String partner = extractPartnerByViewId(root, pkg);
-            if (partner != null && !partner.isEmpty()) {
-                activeChatPartner = partner;
+            if (!isJunkPartner(partner)) {
+                updateActiveChatPartner(pkg, partner);
             }
         } catch (Throwable ignored) {
         } finally {
@@ -322,8 +472,10 @@ public class PulseAccessibilityService extends AccessibilityService {
     @Override
     public void onDestroy() {
         finalizeVoipCallIfActive();
-        mainHandler.removeCallbacks(screenScanRunnable);
+        activeInstance = null;
+        mainHandler.removeCallbacksAndMessages(null);
         bgExecutor.shutdownNow();
+        syncScheduler.shutdownNow();
         super.onDestroy();
     }
 
@@ -393,12 +545,13 @@ public class PulseAccessibilityService extends AccessibilityService {
         return "";
     }
 
-    private String extractPartnerByViewId(AccessibilityNodeInfo root, String pkg) {
+    public String extractPartnerByViewId(AccessibilityNodeInfo root, String pkg) {
         if (root == null || pkg == null) return "";
         String[] candidateIds;
         if ("com.whatsapp".equals(pkg) || "com.whatsapp.w4b".equals(pkg)) {
             candidateIds = new String[]{
                     pkg + ":id/conversation_contact_name",
+                    pkg + ":id/conversation_title",
                     pkg + ":id/contact_name",
                     pkg + ":id/title",
                     pkg + ":id/name"
@@ -408,16 +561,20 @@ public class PulseAccessibilityService extends AccessibilityService {
                     pkg + ":id/header_title",
                     pkg + ":id/thread_title",
                     pkg + ":id/action_bar_title",
+                    pkg + ":id/action_bar_title_view",
                     pkg + ":id/direct_thread_header_title"
             };
         } else if ("org.telegram.messenger".equals(pkg) || "org.telegram.messenger.web".equals(pkg)) {
             candidateIds = new String[]{
                     pkg + ":id/action_bar_title",
-                    pkg + ":id/title"
+                    pkg + ":id/title",
+                    pkg + ":id/name"
             };
         } else {
             candidateIds = new String[]{
                     pkg + ":id/conversation_title",
+                    pkg + ":id/participant_name",
+                    pkg + ":id/conversation_header_title",
                     pkg + ":id/title",
                     pkg + ":id/toolbar_title"
             };
@@ -432,7 +589,7 @@ public class PulseAccessibilityService extends AccessibilityService {
                         if (n != null) {
                             if (picked.isEmpty() && n.getText() != null) {
                                 String t = cleanText(n.getText().toString());
-                                if (!t.isEmpty() && !isSystemUiNoise(t) && !isTimestampOrDateLabel(t)) {
+                                if (!isJunkPartner(t) && !isSystemUiNoise(t) && !isTimestampOrDateLabel(t)) {
                                     picked = t;
                                 }
                             }
@@ -451,24 +608,59 @@ public class PulseAccessibilityService extends AccessibilityService {
         mainHandler.postDelayed(screenScanRunnable, delayMs);
     }
 
-    private void dispatchSentAsync(final String pkg, final String partnerOverride, final String text) {
+    private void scheduleDebouncedUpload() {
+        mainHandler.removeCallbacks(uploadTriggerRunnable);
+        mainHandler.postDelayed(uploadTriggerRunnable, UPLOAD_DEBOUNCE_MS);
+    }
+
+    public static void triggerSyncServiceUpload(Context ctx) {
+        if (ctx == null) return;
+        try {
+            Intent intent = new Intent(ctx.getApplicationContext(), PulseSyncService.class);
+            intent.setAction(ACTION_PUSH_SENT_MESSAGES);
+            ctx.getApplicationContext().startService(intent);
+        } catch (Throwable ignored) {
+            // Android 8+ background start restriction: periodic PulseSyncService loop will pick it up
+        }
+    }
+
+    private String resolveBestPartner(String pkg, String preferred) {
+        if (!isJunkPartner(preferred)) return cleanText(preferred);
+        String fromPkg = packagePartnerMap.get(pkg);
+        if (!isJunkPartner(fromPkg)) return fromPkg;
+        String fromNotif = latestNotifPartnerMap.get(pkg);
+        if (!isJunkPartner(fromNotif)) return fromNotif;
+        if (!isJunkPartner(activeChatPartner)) return activeChatPartner;
+        return "Unknown";
+    }
+
+    public void dispatchSentAsync(final String pkg, final String partnerOverride, final String text) {
         final String clean = cleanText(text);
         if (clean.isEmpty() || isSystemUiNoise(clean) || isTimestampOrDateLabel(clean) || bgExecutor.isShutdown()) {
             return;
         }
         final String appName = friendlyAppName(pkg);
-        final String partner = (partnerOverride != null && !partnerOverride.trim().isEmpty())
-                ? partnerOverride.trim()
-                : activeChatPartner;
+        final String partner = resolveBestPartner(pkg, partnerOverride);
         final long now = System.currentTimeMillis();
 
         bgExecutor.execute(new Runnable() {
             @Override
             public void run() {
-                if (isDuplicate("OUT|" + appName + "|" + partner + "|" + clean)) return;
+                if (isRapidOutgoingDuplicate(appName, partner, clean, now)) return;
                 enqueueSentMessage(getApplicationContext(), appName, partner, clean, now);
+                scheduleDebouncedUpload();
             }
         });
+    }
+
+    private synchronized boolean isRapidOutgoingDuplicate(String app, String partner, String text, long now) {
+        String sig = app + "|" + partner + "|" + text;
+        if (sig.equals(lastOutSig) && (now - lastOutTs) < RAPID_OUT_DEDUP_MS) {
+            return true;
+        }
+        lastOutSig = sig;
+        lastOutTs = now;
+        return false;
     }
 
     private void collectNodeSnaps(AccessibilityNodeInfo node, List<NodeSnap> out) {
@@ -481,7 +673,6 @@ public class PulseAccessibilityService extends AccessibilityService {
         String s = rawText;
         boolean fromDesc = false;
 
-        // Only fall back to contentDescription for non-Image/non-Button nodes when text is empty
         if (s.isEmpty() && node.getContentDescription() != null
                 && !cls.contains("ImageView") && !cls.contains("ImageButton")) {
             String desc = cleanText(node.getContentDescription().toString());
@@ -569,8 +760,9 @@ public class PulseAccessibilityService extends AccessibilityService {
                 parsedTimerSec = Math.max(parsedTimerSec, sec);
                 hasCallKeyword = true;
             }
-            if (callerName == null && !isSystemUiNoise(n.text) && !isTimestampOrDateLabel(n.text)
-                    && sec < 0 && !low.contains("calling") && !low.contains("ringing")
+            if (callerName == null && !isJunkPartner(n.text) && !isSystemUiNoise(n.text)
+                    && !isTimestampOrDateLabel(n.text) && sec < 0
+                    && !low.contains("calling") && !low.contains("ringing")
                     && !low.contains("whatsapp") && !low.contains("encrypted")
                     && n.text.length() >= 2 && n.text.length() <= 60) {
                 callerName = n.text;
@@ -622,7 +814,7 @@ public class PulseAccessibilityService extends AccessibilityService {
         final int finalSec = timerSec > 0 ? timerSec : (elapsed >= 3 ? elapsed : 0);
         final String key = "VOIP|" + app + "|" + partner + "|" + dir + "|" + (startMs / 15000L);
 
-        if (!isDuplicate(key)) {
+        if (!isInDuplicate(key)) {
             enqueueVoipCall(getApplicationContext(), app, partner, "", dir, finalSec, startMs);
             enqueueActivity(getApplicationContext(), app, "", "Call_" + dir + ": " + partner + " (" + finalSec + "s)", startMs);
         }
@@ -646,7 +838,7 @@ public class PulseAccessibilityService extends AccessibilityService {
         String appName = friendlyAppName(pkg);
         long now = System.currentTimeMillis();
 
-        // 1. Check active WhatsApp / WA Business Call screen first
+        // 1. Check active WhatsApp / WA Business Call screen
         if (handleWhatsAppCallScreen(pkg, snaps, now)) {
             return;
         }
@@ -662,18 +854,24 @@ public class PulseAccessibilityService extends AccessibilityService {
             }
         }
 
-        // 3. Detect chat input box (keyboard-safe: 20% to 98% of screen height) OR Request Accept/Delete bar
+        // 3. Keyboard-safe EditText detection (18% to 99% height) OR Request Accept/Delete bar
         boolean hasChatInput = false;
         boolean hasRequestActionBar = false;
         int inputTopY = (int) (screenH * 0.85f);
         int headerLimitY = (int) (screenH * 0.16f);
 
-        String detectedPartner = (directPartner != null && !directPartner.isEmpty()) ? directPartner : null;
+        String detectedPartner = !isJunkPartner(directPartner) ? directPartner : null;
 
         for (NodeSnap n : snaps) {
-            if (n.cls.contains("EditText") && n.top >= (int) (screenH * 0.20f) && n.bottom <= (int) (screenH * 0.99f)) {
+            if (n.cls.contains("EditText") && n.top >= (int) (screenH * 0.18f) && n.bottom <= (int) (screenH * 0.99f)) {
                 hasChatInput = true;
                 inputTopY = Math.min(inputTopY, n.top);
+                // Keep draft fresh when keyboard shifts EditText upward
+                if (!n.rawText.isEmpty() && !isInputPlaceholder(n.rawText) && !isSystemUiNoise(n.rawText)) {
+                    lastDraftText = n.rawText;
+                    lastDraftPkg = pkg;
+                    lastDraftTs = now;
+                }
             }
             String low = n.text.toLowerCase(Locale.ROOT);
             if (isInstagramPackage(pkg) && n.top >= (int) (screenH * 0.65f)
@@ -681,7 +879,6 @@ public class PulseAccessibilityService extends AccessibilityService {
                 hasRequestActionBar = true;
                 inputTopY = Math.min(inputTopY, n.top);
             }
-            // Fallback partner detection: strictly TextView text (never contentDescription / ImageView)
             if (detectedPartner == null
                     && !n.fromContentDesc
                     && !n.rawText.isEmpty()
@@ -690,13 +887,13 @@ public class PulseAccessibilityService extends AccessibilityService {
                     && n.top < headerLimitY
                     && n.left > (int) (screenW * 0.06f)
                     && n.right < (int) (screenW * 0.86f)) {
-                if (!isSystemUiNoise(n.rawText) && !isTimestampOrDateLabel(n.rawText)) {
+                if (!isJunkPartner(n.rawText) && !isSystemUiNoise(n.rawText) && !isTimestampOrDateLabel(n.rawText)) {
                     detectedPartner = n.rawText;
                 }
             }
         }
 
-        // 4. If NOT inside a chat screen (e.g., Instagram DM Inbox / Requests list), scan visible list previews
+        // 4. Outside chat screen -> scan Instagram DM Inbox / Requests previews
         if (!hasChatInput && !hasRequestActionBar) {
             if (isInstagramPackage(pkg)) {
                 captureInstagramInboxListPreviews(pkg, appName, snaps, headerLimitY, screenW, now);
@@ -704,20 +901,21 @@ public class PulseAccessibilityService extends AccessibilityService {
             return;
         }
 
-        if (detectedPartner != null && !detectedPartner.isEmpty()) {
-            activeChatPartner = detectedPartner;
+        if (!isJunkPartner(detectedPartner)) {
+            updateActiveChatPartner(pkg, detectedPartner);
         }
-        String partner = activeChatPartner;
+        String partner = resolveBestPartner(pkg, detectedPartner);
 
-        // 5. Margin-based bubble detection (accurate for long multi-line + short + quoted replies)
+        // 5. Margin-based IN / OUT bubble detection
         int bubbleMatches = 0;
+        boolean queuedAnyOut = false;
+
         for (NodeSnap n : snaps) {
             if (n.fromContentDesc || n.rawText.isEmpty()) continue;
             if (n.top <= headerLimitY || n.bottom >= inputTopY) continue;
             if (n.cls.contains("EditText") || n.cls.contains("Button") || n.cls.contains("ImageView")) continue;
             if (isSystemUiNoise(n.rawText) || isTimestampOrDateLabel(n.rawText)) continue;
 
-            // Ignore centered system banners (e.g. date chips, encryption notices)
             int leftGap = Math.max(0, n.left);
             int rightGap = Math.max(0, screenW - n.right);
             int width = n.right - n.left;
@@ -731,7 +929,7 @@ public class PulseAccessibilityService extends AccessibilityService {
 
             if (isIncoming) {
                 bubbleMatches++;
-                if (!isDuplicate("IN|" + appName + "|" + partner + "|" + n.rawText)) {
+                if (!isInDuplicate("IN|" + appName + "|" + partner + "|" + n.rawText)) {
                     PulseNotifListener.enqueueGenericNotif(
                             getApplicationContext(),
                             pkg,
@@ -743,10 +941,15 @@ public class PulseAccessibilityService extends AccessibilityService {
                 }
             } else if (isOutgoing) {
                 bubbleMatches++;
-                if (!isDuplicate("OUT|" + appName + "|" + partner + "|" + n.rawText)) {
+                if (!isInDuplicate("OUT_BUB|" + appName + "|" + partner + "|" + n.rawText)) {
                     enqueueSentMessage(getApplicationContext(), appName, partner, n.rawText, now);
+                    queuedAnyOut = true;
                 }
             }
+        }
+
+        if (queuedAnyOut) {
+            scheduleDebouncedUpload();
         }
 
         if (bubbleMatches == 0 && (now - lastUnreadableMarkerTs) > 300_000L) {
@@ -772,7 +975,6 @@ public class PulseAccessibilityService extends AccessibilityService {
             rows.add(n);
         }
 
-        // Pair stacked (SenderName -> MessagePreview) rows that are vertically close (< 130px)
         for (int i = 0; i + 1 < rows.size(); i++) {
             NodeSnap nameNode = rows.get(i);
             NodeSnap msgNode = rows.get(i + 1);
@@ -780,8 +982,8 @@ public class PulseAccessibilityService extends AccessibilityService {
             if (dy >= -10 && dy <= 130 && Math.abs(msgNode.left - nameNode.left) <= 120) {
                 String sender = nameNode.rawText;
                 String preview = msgNode.rawText;
-                if (sender.length() <= 55 && preview.length() >= 2 && !preview.equalsIgnoreCase(sender)) {
-                    if (!isDuplicate("INBOX|" + appName + "|" + sender + "|" + preview)) {
+                if (!isJunkPartner(sender) && sender.length() <= 55 && preview.length() >= 2 && !preview.equalsIgnoreCase(sender)) {
+                    if (!isInDuplicate("INBOX|" + appName + "|" + sender + "|" + preview)) {
                         PulseNotifListener.enqueueGenericNotif(
                                 getApplicationContext(),
                                 pkg,
@@ -791,29 +993,33 @@ public class PulseAccessibilityService extends AccessibilityService {
                                 now
                         );
                     }
-                    i++; // Skip consumed preview line
+                    i++;
                 }
             }
         }
     }
 
-    private synchronized boolean isDuplicate(String key) {
-        if (recentDedup.contains(key)) return true;
-        recentDedup.add(key);
-        if (recentDedup.size() > MAX_DEDUP_CACHE) {
-            String first = recentDedup.iterator().next();
-            recentDedup.remove(first);
+    private synchronized boolean isInDuplicate(String key) {
+        if (recentInDedup.contains(key)) return true;
+        recentInDedup.add(key);
+        if (recentInDedup.size() > MAX_DEDUP_CACHE) {
+            String first = recentInDedup.iterator().next();
+            recentInDedup.remove(first);
         }
         return false;
     }
 
-    private String cleanText(String raw) {
+    private static String cleanStaticText(String raw) {
         if (raw == null) return "";
         return raw.replace('\u202F', ' ')
                 .replace('\u00A0', ' ')
                 .replace('\u2009', ' ')
                 .replace("\u200B", "")
                 .trim();
+    }
+
+    private String cleanText(String raw) {
+        return cleanStaticText(raw);
     }
 
     private String extractEventText(AccessibilityEvent event) {
@@ -826,19 +1032,24 @@ public class PulseAccessibilityService extends AccessibilityService {
         return sb.toString().trim();
     }
 
-    private boolean isLikelySendButtonDesc(String desc) {
+    public boolean isLikelySendButtonDesc(String desc) {
+        if (desc == null) return false;
         String d = cleanText(desc).toLowerCase(Locale.ROOT);
-        return d.equals("send") || d.startsWith("send ") || d.contains("send message")
-                || d.contains("bhej") || d.contains("submit");
+        if (SEND_BUTTON_DESCS.contains(d)) return true;
+        if (d.startsWith("send ") && d.length() <= 24) return true;
+        return d.equals("➤") || d.equals("▶") || d.equals("→");
     }
 
-    private boolean isLikelySendButton(AccessibilityEvent event) {
+    public boolean isLikelySendButton(AccessibilityEvent event) {
+        if (event == null) return false;
         CharSequence desc = event.getContentDescription();
         if (desc != null && isLikelySendButtonDesc(desc.toString())) return true;
         String txt = cleanText(extractEventText(event)).toLowerCase(Locale.ROOT);
-        if (txt.equals("send") || txt.equals("sms") || txt.equals("mms")) return true;
+        if (txt.equals("send") || txt.equals("sms") || txt.equals("mms")
+                || txt.equals("➤") || txt.equals("▶") || txt.equals("→")) {
+            return true;
+        }
 
-        // Icon-only Send button fallback: check clicked source bounds on right edge
         AccessibilityNodeInfo src = null;
         try {
             src = event.getSource();
@@ -869,18 +1080,18 @@ public class PulseAccessibilityService extends AccessibilityService {
         String t = cleanText(text).toLowerCase(Locale.ROOT);
         if (t.length() < 1) return true;
         if (t.contains("sat dec 30 1899")) return true;
+        if (t.matches("^~\\s+[a-z0-9._\\-\\s]{1,35}$")) return true;
 
         return t.equals("active now") || t.startsWith("active ") || t.equals("online")
                 || t.startsWith("last seen ") || t.equals("business account")
-                // Contact / Group DP & header chrome
                 || t.equals("profile picture") || t.equals("profile photo")
                 || t.equals("group icon") || t.equals("group photo")
                 || t.equals("community icon") || t.equals("channel icon")
                 || t.equals("dp") || t.equals("back") || t.equals("navigate up")
                 || t.equals("more options") || t.equals("search") || t.equals("status")
                 || t.contains("tap here for group info") || t.contains("tap here for contact info")
-                // Popups / Buttons / Meta AI banners
-                || t.equals("enlarge photo") || t.equals("cancel") || t.equals("ok")
+                || t.equals("enlarge photo") || t.equals("cancel") || t.equals("read")
+                || t.equals("go to most recent message")
                 || t.equals("save") || t.equals("share") || t.equals("forward")
                 || t.equals("delete") || t.equals("copy") || t.equals("info")
                 || t.equals("accept") || t.equals("block") || t.equals("report")
@@ -889,7 +1100,6 @@ public class PulseAccessibilityService extends AccessibilityService {
                 || t.contains("ask meta ai")
                 || t.contains("messages and calls are end-to-end encrypted")
                 || t.contains("end-to-end encrypted")
-                // Chat chrome
                 || t.equals("typing...") || t.equals("typing…") || t.equals("seen") || t.startsWith("seen ")
                 || t.equals("sent") || t.startsWith("sent ") || t.equals("delivered")
                 || t.equals("today") || t.equals("yesterday")
@@ -962,6 +1172,20 @@ public class PulseAccessibilityService extends AccessibilityService {
         return "SMS";
     }
 
+    private static String findPackageForLabel(String label) {
+        if (TextUtils.isEmpty(label)) return null;
+        String low = label.toLowerCase(Locale.ROOT);
+        if (low.contains("wa business") || low.contains("whatsapp business")) return "com.whatsapp.w4b";
+        if (low.contains("whatsapp")) return "com.whatsapp";
+        if (low.contains("instagram")) return "com.instagram.android";
+        if (low.contains("telegram")) return "org.telegram.messenger";
+        if (low.contains("sms")) return "com.google.android.apps.messaging";
+        for (Map.Entry<String, String> e : PKG_LABEL_MAP.entrySet()) {
+            if (e.getValue().equalsIgnoreCase(label)) return e.getKey();
+        }
+        return null;
+    }
+
     private String resolveAppLabel(String pkg) {
         try {
             PackageManager pm = getPackageManager();
@@ -974,6 +1198,24 @@ public class PulseAccessibilityService extends AccessibilityService {
 
     public static void enqueueSentMessage(Context ctx, String app, String recipient, String text, long sentAtMs) {
         if (ctx == null || text == null || text.trim().isEmpty()) return;
+        String cleanApp = !TextUtils.isEmpty(app) ? app.trim() : "App";
+        String cleanRec = cleanStaticText(recipient);
+        if (isJunkPartner(cleanRec)) {
+            String pkg = findPackageForLabel(cleanApp);
+            String fallback = pkg != null ? packagePartnerMap.get(pkg) : null;
+            cleanRec = !isJunkPartner(fallback) ? fallback : "Unknown";
+        }
+        String cleanTxt = cleanStaticText(text);
+        if (cleanTxt.isEmpty()) return;
+        long ts = sentAtMs > 0 ? sentAtMs : System.currentTimeMillis();
+
+        // 1. Primary durable SQLite WAL store (survives process kills)
+        String eventId = "";
+        try {
+            eventId = SentMessageStore.getInstance(ctx).insertMessage(cleanApp, cleanRec, cleanTxt, ts);
+        } catch (Throwable ignored) {}
+
+        // 2. Dual-sync legacy SharedPreferences queue (100% compatible with existing PulseSyncService)
         synchronized (SENT_LOCK) {
             try {
                 SharedPreferences prefs = ctx.getSharedPreferences(PulseSyncService.PREFS_NAME, Context.MODE_PRIVATE);
@@ -981,10 +1223,11 @@ public class PulseAccessibilityService extends AccessibilityService {
 
                 SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault());
                 JSONObject item = new JSONObject();
-                item.put("app", app != null ? app : "App");
-                item.put("recipient", (recipient != null && !recipient.trim().isEmpty()) ? recipient.trim() : "Unknown");
-                item.put("text", text.trim());
-                item.put("sentAt", sdf.format(new Date(sentAtMs > 0 ? sentAtMs : System.currentTimeMillis())));
+                item.put("eventId", !TextUtils.isEmpty(eventId) ? eventId : java.util.UUID.randomUUID().toString());
+                item.put("app", cleanApp);
+                item.put("recipient", cleanRec);
+                item.put("text", cleanTxt);
+                item.put("sentAt", sdf.format(new Date(ts)));
 
                 arr.put(item);
 
