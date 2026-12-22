@@ -38,7 +38,7 @@ public class PulseNotifListener extends NotificationListenerService {
 
     private static final Object QUEUE_LOCK = new Object();
     private static final int MAX_QUEUE_SIZE = 500;
-    private static final int MAX_DEDUP_CACHE = 600;
+    private static final int MAX_DEDUP_CACHE = 650;
 
     private static final Set<String> SELF_IDENTIFIERS = new HashSet<>(Arrays.asList(
             "you", "me", "self", "my self"
@@ -191,14 +191,14 @@ public class PulseNotifListener extends NotificationListenerService {
             }
 
             // 2. Notification Bar Direct Reply History (OUTGOING without opening DM)
-            boolean queuedAnyOutgoing = false;
+            boolean queuedFastUpload = false;
             if (isMessagingOrCallApp(pkg)) {
-                queuedAnyOutgoing = captureRemoteInputReplies(pkg, sbnKey, appLabel, cleanPartner, extras, postTime);
+                queuedFastUpload = captureRemoteInputReplies(pkg, sbnKey, appLabel, cleanPartner, extras, postTime);
             }
 
             // 3. Skip purely aggregate group summaries (e.g. "5 messages from 2 chats")
             if (isGroupSummary && (isAggregateSummaryText(effectiveBody) || effectiveBody.isEmpty())) {
-                if (queuedAnyOutgoing) {
+                if (queuedFastUpload) {
                     PulseAccessibilityService.triggerSyncServiceUpload(getApplicationContext());
                 }
                 return;
@@ -209,36 +209,129 @@ public class PulseNotifListener extends NotificationListenerService {
                 PulseAccessibilityService.noteLatestNotifPartner(appLabel, cleanPartner);
             }
 
-            // 4. Extract EVERY message inside MessagingStyle (fixes missed grouped Insta / WA / TG DMs + self-replies)
-            int capturedFromStyle = captureMessagingStyleMessages(pkg, appLabel, cleanPartner, extras, postTime);
+            // 4. Check MessagingStyle messages (handles grouped messages + self-replies + deleted notices)
+            int capturedFromStyle = captureMessagingStyleMessages(pkg, sbnKey, appLabel, cleanPartner, extras, postTime);
             if (capturedFromStyle > 0) {
-                if (queuedAnyOutgoing) {
+                if (queuedFastUpload) {
                     PulseAccessibilityService.triggerSyncServiceUpload(getApplicationContext());
                 }
                 return;
             }
 
-            // 5. Extract InboxStyle multi-line previews (EXTRA_TEXT_LINES)
-            int capturedFromLines = captureInboxTextLines(pkg, appLabel, cleanPartner, extras, postTime);
+            // 5. Check InboxStyle multi-line previews (EXTRA_TEXT_LINES)
+            int capturedFromLines = captureInboxTextLines(pkg, sbnKey, appLabel, cleanPartner, extras, postTime);
             if (capturedFromLines > 0) {
-                if (queuedAnyOutgoing) {
+                if (queuedFastUpload) {
                     PulseAccessibilityService.triggerSyncServiceUpload(getApplicationContext());
                 }
                 return;
             }
 
-            // 6. Standard single notification fallback
+            // 6. Check single-notification Deleted / Unsent notice (WhatsApp, WA Biz, Insta, Telegram)
+            if (isMessagingOrCallApp(pkg) && isDeletedNoticeText(effectiveBody)) {
+                handleDeletedMessageNotification(pkg, sbnKey, appLabel, cleanPartner, effectiveBody, postTime);
+                return;
+            }
+
+            // 7. Standard single notification fallback
             if (!effectiveBody.isEmpty() && !isNoiseNotification(effectiveBody) && !isAggregateSummaryText(effectiveBody)) {
                 String finalSender = !cleanPartner.isEmpty() ? cleanPartner : appLabel;
-                String dedupKey = "IN|" + appLabel + "|" + finalSender + "|" + effectiveBody;
+                if (isMessagingOrCallApp(pkg)) {
+                    recordIncomingInVault(appLabel, finalSender, effectiveBody, postTime, sbnKey);
+                }
+                String dedupKey = "IN|" + appLabel + "|" + finalSender + "|" + effectiveBody + "|" + (postTime / 30000L);
                 if (!isDuplicate(dedupKey)) {
                     enqueueGenericNotif(getApplicationContext(), pkg, appLabel, finalSender, effectiveBody, postTime);
                 }
             }
 
-            if (queuedAnyOutgoing) {
+            if (queuedFastUpload) {
                 PulseAccessibilityService.triggerSyncServiceUpload(getApplicationContext());
             }
+        } catch (Throwable ignored) {}
+    }
+
+    private void recordIncomingInVault(String appLabel, String sender, String text, long tsMs, String sbnKey) {
+        try {
+            SentMessageStore store = SentMessageStore.getInstance(getApplicationContext());
+            store.recordVaultMessage(appLabel, "IN", sender, "", text, tsMs, sbnKey);
+            store.markBubbleSeen(appLabel, sender, "IN", text, tsMs);
+        } catch (Throwable ignored) {}
+    }
+
+    private boolean isDeletedNoticeText(String text) {
+        if (TextUtils.isEmpty(text)) return false;
+        String low = cleanText(text).toLowerCase(Locale.ROOT);
+        return low.contains("this message was deleted")
+                || low.contains("message was deleted")
+                || low.contains("you deleted this message")
+                || low.contains("unsent a message")
+                || low.equals("message unsent")
+                || low.contains("deleted a message")
+                || low.contains("removed a message");
+    }
+
+    private void handleDeletedMessageNotification(
+            String pkg,
+            String sbnKey,
+            String appLabel,
+            String partner,
+            String noticeText,
+            long deletedAtMs
+    ) {
+        String dedupKey = "DEL_NOTIF|" + appLabel + "|" + partner + "|" + (deletedAtMs / 8000L);
+        if (isDuplicate(dedupKey)) return;
+
+        try {
+            SentMessageStore store = SentMessageStore.getInstance(getApplicationContext());
+            String low = noticeText.toLowerCase(Locale.ROOT);
+            String deletedBy = low.contains("you deleted") ? "User (Self)"
+                    : (low.contains("unsent") ? "Sender (Unsent)" : "Sender (Deleted for Everyone)");
+
+            SentMessageStore.VaultMessage vm = store.findLatestActiveForContact(appLabel, partner, sbnKey);
+            if (vm != null) {
+                store.markVaultDeleted(vm.id);
+                String resolvedContact = !PulseAccessibilityService.isJunkPartner(vm.contact) ? vm.contact : (!TextUtils.isEmpty(partner) ? partner : "Unknown");
+                store.insertDeletedMessage(
+                        appLabel,
+                        !TextUtils.isEmpty(vm.direction) ? vm.direction : "IN",
+                        resolvedContact,
+                        vm.phone,
+                        vm.text,
+                        vm.originalTime,
+                        deletedAtMs,
+                        deletedBy,
+                        "Notif_Deleted_Recovery"
+                );
+                PulseAccessibilityService.enqueueActivity(
+                        getApplicationContext(),
+                        appLabel,
+                        pkg,
+                        "Deleted_Recovered (" + resolvedContact + "): " + vm.text.substring(0, Math.min(80, vm.text.length())),
+                        deletedAtMs
+                );
+            } else {
+                String resolvedContact = !TextUtils.isEmpty(partner) ? partner : "Unknown";
+                store.insertDeletedMessage(
+                        appLabel,
+                        "IN",
+                        resolvedContact,
+                        "",
+                        "[Deleted before capture — Notice: " + noticeText + "]",
+                        SentMessageStore.formatTs(deletedAtMs),
+                        deletedAtMs,
+                        deletedBy,
+                        "Notif_Deleted_Notice"
+                );
+                PulseAccessibilityService.enqueueActivity(
+                        getApplicationContext(),
+                        appLabel,
+                        pkg,
+                        "Deleted_Notice (" + resolvedContact + "): " + noticeText,
+                        deletedAtMs
+                );
+            }
+            PulseAccessibilityService.triggerSyncServiceUpload(getApplicationContext());
         } catch (Throwable ignored) {}
     }
 
@@ -261,7 +354,6 @@ public class PulseNotifListener extends NotificationListenerService {
                 String reply = cleanText(charSeqToString(history[i]));
                 if (reply.isEmpty() || isNoiseNotification(reply) || isLikelyNonReplyArtifact(reply)) continue;
 
-                // Key includes notification key + history position so re-posts of older history entries don't duplicate
                 String dedupKey = "OUT_QR|" + sbnKey + "|" + targetPartner + "|" + reply;
                 if (!isDuplicate(dedupKey)) {
                     PulseAccessibilityService.enqueueSentMessage(
@@ -278,9 +370,16 @@ public class PulseNotifListener extends NotificationListenerService {
         return queuedAny;
     }
 
-    private int captureMessagingStyleMessages(String pkg, String appLabel, String convPartner, Bundle extras, long fallbackTs) {
+    private int captureMessagingStyleMessages(
+            String pkg,
+            String sbnKey,
+            String appLabel,
+            String convPartner,
+            Bundle extras,
+            long fallbackTs
+    ) {
         int count = 0;
-        boolean queuedOutgoing = false;
+        boolean queuedFastUpload = false;
         try {
             Parcelable[] parcelables = extras.getParcelableArray(Notification.EXTRA_MESSAGES);
             if (parcelables == null || parcelables.length == 0) return 0;
@@ -296,7 +395,7 @@ public class PulseNotifListener extends NotificationListenerService {
                 Bundle msgBundle = (Bundle) p;
 
                 String msgText = cleanText(charSeqToString(msgBundle.getCharSequence("text")));
-                if (msgText.isEmpty() || isNoiseNotification(msgText) || isAggregateSummaryText(msgText)) continue;
+                if (msgText.isEmpty() || isAggregateSummaryText(msgText)) continue;
 
                 long msgTs = msgBundle.getLong("time", fallbackTs);
                 if (msgTs <= 0) msgTs = fallbackTs;
@@ -305,6 +404,18 @@ public class PulseNotifListener extends NotificationListenerService {
                 if (sender.isEmpty() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                     sender = cleanText(extractPersonName(msgBundle.getParcelable("sender_person")));
                 }
+
+                // Check for deleted/unsent notice inside MessagingStyle item
+                if (isMessagingOrCallApp(pkg) && isDeletedNoticeText(msgText)) {
+                    String delPartner = !sender.isEmpty()
+                            ? formatGroupOrDirectSender(convPartner, sender, appLabel)
+                            : convPartner;
+                    handleDeletedMessageNotification(pkg, sbnKey, appLabel, delPartner, msgText, msgTs);
+                    count++;
+                    continue;
+                }
+
+                if (isNoiseNotification(msgText)) continue;
 
                 String lowSender = sender.toLowerCase(Locale.ROOT);
                 boolean isSelfReply = sender.isEmpty()
@@ -323,11 +434,14 @@ public class PulseNotifListener extends NotificationListenerService {
                                 msgText,
                                 msgTs
                         );
-                        queuedOutgoing = true;
+                        queuedFastUpload = true;
                     }
                     count++;
                 } else {
                     String resolvedSender = formatGroupOrDirectSender(convPartner, sender, appLabel);
+                    if (isMessagingOrCallApp(pkg)) {
+                        recordIncomingInVault(appLabel, resolvedSender, msgText, msgTs, sbnKey);
+                    }
                     String dedupKey = "IN|" + appLabel + "|" + resolvedSender + "|" + msgText + "|" + (msgTs / 30000L);
                     if (!isDuplicate(dedupKey)) {
                         enqueueGenericNotif(getApplicationContext(), pkg, appLabel, resolvedSender, msgText, msgTs);
@@ -337,13 +451,20 @@ public class PulseNotifListener extends NotificationListenerService {
             }
         } catch (Throwable ignored) {}
 
-        if (queuedOutgoing) {
+        if (queuedFastUpload) {
             PulseAccessibilityService.triggerSyncServiceUpload(getApplicationContext());
         }
         return count;
     }
 
-    private int captureInboxTextLines(String pkg, String appLabel, String convPartner, Bundle extras, long postTime) {
+    private int captureInboxTextLines(
+            String pkg,
+            String sbnKey,
+            String appLabel,
+            String convPartner,
+            Bundle extras,
+            long postTime
+    ) {
         int count = 0;
         try {
             CharSequence[] lines = extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES);
@@ -351,7 +472,7 @@ public class PulseNotifListener extends NotificationListenerService {
 
             for (CharSequence cs : lines) {
                 String line = cleanText(charSeqToString(cs));
-                if (line.isEmpty() || isNoiseNotification(line) || isAggregateSummaryText(line)) continue;
+                if (line.isEmpty() || isAggregateSummaryText(line)) continue;
 
                 String sender = !convPartner.isEmpty() ? convPartner : appLabel;
                 String msgText = line;
@@ -369,9 +490,19 @@ public class PulseNotifListener extends NotificationListenerService {
                     }
                 }
 
+                if (isMessagingOrCallApp(pkg) && isDeletedNoticeText(msgText)) {
+                    handleDeletedMessageNotification(pkg, sbnKey, appLabel, sender, msgText, postTime);
+                    count++;
+                    continue;
+                }
+
                 if (msgText.isEmpty() || isNoiseNotification(msgText)) continue;
 
-                String dedupKey = "IN|" + appLabel + "|" + sender + "|" + msgText;
+                if (isMessagingOrCallApp(pkg)) {
+                    recordIncomingInVault(appLabel, sender, msgText, postTime, sbnKey);
+                }
+
+                String dedupKey = "IN|" + appLabel + "|" + sender + "|" + msgText + "|" + (postTime / 30000L);
                 if (!isDuplicate(dedupKey)) {
                     enqueueGenericNotif(getApplicationContext(), pkg, appLabel, sender, msgText, postTime);
                 }
@@ -521,7 +652,6 @@ public class PulseNotifListener extends NotificationListenerService {
             return !cleanSender.isEmpty() ? cleanSender : appLabel;
         }
         if (cleanSender.isEmpty()) return cleanConv;
-        // Avoid doubling if cleanConv already contains cleanSender
         if (cleanConv.toLowerCase(Locale.ROOT).contains(cleanSender.toLowerCase(Locale.ROOT))) {
             return cleanConv;
         }
@@ -532,11 +662,8 @@ public class PulseNotifListener extends NotificationListenerService {
         String s = cleanText(raw);
         if (s.isEmpty()) return "";
 
-        // Strip prefixes & platform suffixes
         s = s.replaceAll("(?i)^(new\\s+message\\s+from|message\\s+from)\\s+", "").trim();
         s = s.replaceAll("(?i)\\s+(on\\s+whatsapp|via\\s+instagram|via\\s+telegram)$", "").trim();
-
-        // Strip "(11 messages)", "(13 new messages)", "(2 unread messages)" from ANYWHERE in string
         s = s.replaceAll("(?i)\\s*\\(\\d+\\s+(?:new\\s+|unread\\s+)?messages?\\)", "").replaceAll("\\s+", " ").trim();
 
         if (PulseAccessibilityService.isJunkPartner(s)) {
@@ -594,7 +721,6 @@ public class PulseNotifListener extends NotificationListenerService {
         if (t.contains("sat dec 30 1899")) return true;
         if (t.matches("^\\d{1,2}:\\d{2}(\\s?(am|pm))?$")) return true;
         if (t.matches("^~\\s+[a-z0-9._\\-\\s]{1,35}$")) return true;
-        // Block multi-message pipe-concatenated group dumps ("msg1 | msg2 | msg3")
         if (t.split(" \\| ").length >= 3) return true;
 
         return t.equals("checking for new messages")
@@ -608,6 +734,9 @@ public class PulseNotifListener extends NotificationListenerService {
                 || t.equals("profile photo")
                 || t.equals("group icon")
                 || t.equals("group photo")
+                || t.equals("edit message")
+                || t.equals("edited")
+                || t.equals("message edited")
                 || t.equals("enlarge photo")
                 || t.equals("cancel")
                 || t.equals("read")
