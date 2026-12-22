@@ -22,6 +22,7 @@ import org.json.JSONObject;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Calendar;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -30,11 +31,14 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 public class PulseAccessibilityService extends AccessibilityService {
 
@@ -42,10 +46,12 @@ public class PulseAccessibilityService extends AccessibilityService {
     public static final String KEY_ACTIVITY_QUEUE = "activity_timeline_queue";
     public static final String KEY_VOIP_CALL_QUEUE = "voip_call_queue";
     public static final String ACTION_PUSH_SENT_MESSAGES = "com.pulse.tracker.PUSH_SENT_MESSAGES";
+    public static final String ACTION_PUSH_DELETED_MESSAGES = "com.pulse.tracker.PUSH_DELETED_MESSAGES";
 
     private static final Object SENT_LOCK = new Object();
     private static final Object ACT_LOCK = new Object();
     private static final Object CALL_LOCK = new Object();
+    private static final Object VISIBLE_LOCK = new Object();
 
     private static final int MAX_QUEUE_SIZE = 450;
     private static final int MAX_DEDUP_CACHE = 450;
@@ -53,11 +59,19 @@ public class PulseAccessibilityService extends AccessibilityService {
 
     private static final long FAST_SCAN_DELAY_MS = 240L;
     private static final long CONTENT_SCAN_DEBOUNCE_MS = 450L;
+    private static final long POST_DELETE_DIFF_DELAY_MS = 750L;
     private static final long UPLOAD_DEBOUNCE_MS = 2_500L;
     private static final long ACTIVITY_COOLDOWN_MS = 2_500L;
     private static final long INBOX_MARKER_COOLDOWN_MS = 40_000L;
     private static final long DRAFT_MAX_AGE_MS = 25_000L;
     private static final long RAPID_OUT_DEDUP_MS = 2_500L;
+    private static final long FRESH_BUBBLE_WINDOW_MS = 4L * 60L * 1000L;
+
+    private static final Pattern TIME_PATTERN = Pattern.compile("^(\\d{1,2}):(\\d{2})(?:\\s*(am|pm))?$", Pattern.CASE_INSENSITIVE);
+    private static final Pattern PAST_DATE_DIVIDER_PATTERN = Pattern.compile(
+            "^(yesterday|\\d{1,2}\\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*(\\s+\\d{4})?|(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\\s+\\d{1,2}(,?\\s+\\d{4})?|\\d{1,2}/\\d{1,2}/\\d{2,4}|(mon|tue|wed|thu|fri|sat|sun)(day)?)$",
+            Pattern.CASE_INSENSITIVE
+    );
 
     private static final Map<String, String> PKG_LABEL_MAP = new HashMap<>();
     static {
@@ -111,6 +125,22 @@ public class PulseAccessibilityService extends AccessibilityService {
     private volatile String lastInboxMarkerSig = "";
     private volatile long lastInboxMarkerTs = 0L;
 
+    // Last selected / long-pressed bubble + visible chat snapshot for Deleted Message diffing
+    private volatile String lastLongPressedText = "";
+    private volatile String lastLongPressedDir = "";
+    private volatile long lastLongPressedTs = 0L;
+
+    private String lastChatPkg = "";
+    private String lastChatPartner = "Unknown";
+    private List<VisibleBubble> lastVisibleBubbles = new ArrayList<>();
+
+    private volatile String pendingDeletePkg = "";
+    private volatile String pendingDeletePartner = "Unknown";
+    private volatile String pendingDeleteBy = "";
+    private volatile String pendingDeleteSource = "";
+    private volatile long pendingDeleteTs = 0L;
+    private List<VisibleBubble> pendingPreDeleteBubbles = new ArrayList<>();
+
     // Active VoIP Call screen tracker (WhatsApp / WA Business)
     private volatile boolean inVoipCallScreen = false;
     private volatile String voipCallApp = "";
@@ -119,10 +149,55 @@ public class PulseAccessibilityService extends AccessibilityService {
     private volatile long voipCallStartMs = 0L;
     private volatile int voipCallMaxTimerSec = 0;
 
+    private static class NodeSnap {
+        final String text;
+        final String rawText;
+        final String viewId;
+        final String cls;
+        final int left;
+        final int right;
+        final int top;
+        final int bottom;
+        final boolean fromContentDesc;
+
+        NodeSnap(String text, String rawText, String viewId, String cls, Rect r, boolean fromContentDesc) {
+            this.text = text;
+            this.rawText = rawText;
+            this.viewId = viewId;
+            this.cls = cls;
+            this.left = r.left;
+            this.right = r.right;
+            this.top = r.top;
+            this.bottom = r.bottom;
+            this.fromContentDesc = fromContentDesc;
+        }
+    }
+
+    private static class VisibleBubble {
+        final String text;
+        final String direction;
+        final long parsedMs;
+        final String parsedTimeStr;
+
+        VisibleBubble(String text, String direction, long parsedMs) {
+            this.text = text;
+            this.direction = direction;
+            this.parsedMs = parsedMs;
+            this.parsedTimeStr = parsedMs > 0 ? SentMessageStore.formatTs(parsedMs) : "";
+        }
+    }
+
     private final Runnable uploadTriggerRunnable = new Runnable() {
         @Override
         public void run() {
             triggerSyncServiceUpload(getApplicationContext());
+        }
+    };
+
+    private final Runnable postDeleteDiffRunnable = new Runnable() {
+        @Override
+        public void run() {
+            runPostDeleteDiffScan();
         }
     };
 
@@ -171,14 +246,16 @@ public class PulseAccessibilityService extends AccessibilityService {
         if (low.equals("unknown") || low.equals("profile picture") || low.equals("profile photo")
                 || low.equals("group icon") || low.equals("group photo")
                 || low.equals("community icon") || low.equals("channel icon")
+                || low.equals("edit message") || low.equals("edited") || low.equals("edit")
+                || low.equals("replying to") || low.equals("forward to") || low.equals("forward")
                 || low.equals("enlarge photo") || low.equals("cancel") || low.equals("read")
+                || low.equals("delete message") || low.equals("delete messages") || low.equals("delete")
                 || low.equals("status") || low.equals("facebook") || low.equals("whatsapp")
                 || low.equals("whatsapp business") || low.equals("instagram") || low.equals("telegram")
                 || low.contains("meta ai") || low.contains("sat dec 30 1899")
                 || low.startsWith("http://") || low.startsWith("https://") || low.startsWith("www.")) {
             return true;
         }
-        // Allow unsaved phone numbers (7+ digits), block tiny badge numbers (1-6 digits)
         String digitsOnly = s.replaceAll("[\\s\\-+()]", "");
         if (digitsOnly.matches("^\\d{1,6}$")) return true;
         return s.length() < 2;
@@ -216,30 +293,6 @@ public class PulseAccessibilityService extends AccessibilityService {
         return false;
     }
 
-    private static class NodeSnap {
-        final String text;
-        final String rawText;
-        final String viewId;
-        final String cls;
-        final int left;
-        final int right;
-        final int top;
-        final int bottom;
-        final boolean fromContentDesc;
-
-        NodeSnap(String text, String rawText, String viewId, String cls, Rect r, boolean fromContentDesc) {
-            this.text = text;
-            this.rawText = rawText;
-            this.viewId = viewId;
-            this.cls = cls;
-            this.left = r.left;
-            this.right = r.right;
-            this.top = r.top;
-            this.bottom = r.bottom;
-            this.fromContentDesc = fromContentDesc;
-        }
-    }
-
     private final Runnable screenScanRunnable = new Runnable() {
         @Override
         public void run() {
@@ -255,7 +308,6 @@ public class PulseAccessibilityService extends AccessibilityService {
                 final List<NodeSnap> snaps = new ArrayList<>();
                 collectNodeSnaps(root, snaps);
 
-                // IME_ACTION_SEND / Enter check: if EditText on screen is now empty while draft is fresh
                 checkEditTextClearedForImeSend(pkg, directPartner, snaps);
 
                 DisplayMetrics dm = getResources().getDisplayMetrics();
@@ -287,13 +339,14 @@ public class PulseAccessibilityService extends AccessibilityService {
             SentMessageStore.getInstance(getApplicationContext()).migrateLegacySharedPrefs(getApplicationContext());
         } catch (Throwable ignored) {}
 
-        // Periodic safety-net flush every 20s if SQLite has pending outgoing rows
+        // Periodic safety-net flush every 20s if SQLite has pending outgoing or deleted rows
         try {
             syncScheduler.scheduleAtFixedRate(new Runnable() {
                 @Override
                 public void run() {
                     try {
-                        if (SentMessageStore.getInstance(getApplicationContext()).getCount() > 0) {
+                        SentMessageStore store = SentMessageStore.getInstance(getApplicationContext());
+                        if (store.getCount() > 0 || store.getDeletedCount() > 0) {
                             triggerSyncServiceUpload(getApplicationContext());
                         }
                     } catch (Throwable ignored) {}
@@ -335,7 +388,13 @@ public class PulseAccessibilityService extends AccessibilityService {
             return;
         }
 
-        // 3. Typing / Text Changed -> 0ms Draft Buffer + Instant Flush on Clear (Enter / Speed-Type Safe)
+        // 3. Long Click -> remember exact selected message bubble in case user taps Delete/Unsend next
+        if (type == AccessibilityEvent.TYPE_VIEW_LONG_CLICKED) {
+            captureLongPressedMessage(event, pkg);
+            return;
+        }
+
+        // 4. Typing / Text Changed -> 0ms Draft Buffer + Instant Flush on Clear
         if (type == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) {
             String currentText = cleanText(extractEventText(event));
             long now = System.currentTimeMillis();
@@ -360,9 +419,17 @@ public class PulseAccessibilityService extends AccessibilityService {
             return;
         }
 
-        // 4. Send Button Click (Text or Icon-Only) -> 0ms Instant Flush
+        // 5. View Clicked -> Check Send Button AND Delete / Unsend / Clear Chat actions
         if (type == AccessibilityEvent.TYPE_VIEW_CLICKED) {
             long now = System.currentTimeMillis();
+
+            // 5a. Delete / Unsend / Clear Chat action capture
+            if (handleDeleteActionClick(event, pkg, now)) {
+                scheduleScan(FAST_SCAN_DELAY_MS);
+                return;
+            }
+
+            // 5b. Send button click (Text or Icon-Only) -> 0ms Instant Flush
             if (!lastDraftText.isEmpty() && (now - lastDraftTs) <= DRAFT_MAX_AGE_MS && isLikelySendButton(event)) {
                 final String sentText = lastDraftText;
                 final String sentPkg = !lastDraftPkg.isEmpty() ? lastDraftPkg : pkg;
@@ -374,11 +441,308 @@ public class PulseAccessibilityService extends AccessibilityService {
             return;
         }
 
-        // 5. Content Changed / Scrolled -> Debounced Scan (also catches IME_ACTION_SEND clears)
+        // 6. Content Changed / Scrolled -> Debounced Scan
         if (type == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
                 || type == AccessibilityEvent.TYPE_VIEW_SCROLLED) {
             scheduleScan(CONTENT_SCAN_DEBOUNCE_MS);
         }
+    }
+
+    private void captureLongPressedMessage(AccessibilityEvent event, String pkg) {
+        String txt = cleanText(extractEventText(event));
+        AccessibilityNodeInfo src = null;
+        try {
+            src = event.getSource();
+            if (txt.isEmpty() && src != null) {
+                txt = findFirstReadableTextInSubtree(src, 4);
+            }
+            if (!txt.isEmpty() && !isSystemUiNoise(txt) && !isTimestampOrDateLabel(txt)) {
+                String dir = "";
+                if (src != null) {
+                    Rect r = new Rect();
+                    src.getBoundsInScreen(r);
+                    DisplayMetrics dm = getResources().getDisplayMetrics();
+                    int screenW = dm.widthPixels > 0 ? dm.widthPixels : 1080;
+                    int leftGap = Math.max(0, r.left);
+                    int rightGap = Math.max(0, screenW - r.right);
+                    dir = (rightGap < leftGap) ? "OUT" : "IN";
+                }
+                lastLongPressedText = txt;
+                lastLongPressedDir = dir;
+                lastLongPressedTs = System.currentTimeMillis();
+            }
+        } catch (Throwable ignored) {
+        } finally {
+            if (src != null) {
+                try { src.recycle(); } catch (Throwable ignored) {}
+            }
+        }
+    }
+
+    private String findFirstReadableTextInSubtree(AccessibilityNodeInfo node, int depth) {
+        if (node == null || depth <= 0) return "";
+        if (node.getText() != null) {
+            String t = cleanText(node.getText().toString());
+            if (!t.isEmpty() && !isSystemUiNoise(t) && !isTimestampOrDateLabel(t)) return t;
+        }
+        int count = Math.min(node.getChildCount(), 10);
+        for (int i = 0; i < count; i++) {
+            AccessibilityNodeInfo child = null;
+            try {
+                child = node.getChild(i);
+                String found = findFirstReadableTextInSubtree(child, depth - 1);
+                if (!found.isEmpty()) return found;
+            } catch (Throwable ignored) {
+            } finally {
+                if (child != null) {
+                    try { child.recycle(); } catch (Throwable ignored) {}
+                }
+            }
+        }
+        return "";
+    }
+
+    private boolean handleDeleteActionClick(AccessibilityEvent event, final String pkg, final long now) {
+        String txt = cleanText(extractEventText(event)).toLowerCase(Locale.ROOT);
+        String desc = event.getContentDescription() != null ? cleanText(event.getContentDescription().toString()).toLowerCase(Locale.ROOT) : "";
+        String combined = (txt + " " + desc).trim();
+        if (combined.isEmpty()) return false;
+
+        boolean isClearChat = combined.contains("clear chat") || combined.contains("clear messages")
+                || combined.contains("clear history") || combined.contains("delete chat")
+                || combined.contains("delete conversation") || combined.equals("clear");
+
+        boolean isDeleteForEveryone = combined.contains("delete for everyone")
+                || combined.contains("unsend")
+                || combined.contains("also delete for");
+
+        boolean isDeleteForMe = combined.contains("delete for me")
+                || combined.equals("delete")
+                || combined.equals("delete message")
+                || combined.equals("delete messages")
+                || combined.equals("remove")
+                || combined.contains("delete from my device");
+
+        if (!isClearChat && !isDeleteForEveryone && !isDeleteForMe) return false;
+
+        final String appName = friendlyAppName(pkg);
+        final String partner = resolveBestPartner(pkg, lastChatPartner);
+        final String deletedBy = isClearChat ? "User (Clear/Delete Chat)"
+                : (isDeleteForEveryone ? "User (Delete for Everyone / Unsend)" : "User (Delete for Me)");
+        final String sourceEvent = isClearChat ? "Chat_Cleared" : (isDeleteForEveryone ? "Unsent_Or_Everyone" : "Deleted_Locally");
+
+        // Snapshot pre-delete bubbles immediately
+        final List<VisibleBubble> preSnapshot;
+        synchronized (VISIBLE_LOCK) {
+            preSnapshot = new ArrayList<>(lastVisibleBubbles);
+        }
+
+        if (isClearChat) {
+            if (!bgExecutor.isShutdown()) {
+                bgExecutor.execute(new Runnable() {
+                    @Override
+                    public void run() {
+                        recordClearedChatDeletion(appName, partner, deletedBy, sourceEvent, preSnapshot, now);
+                    }
+                });
+            }
+            return true;
+        }
+
+        // If we have a fresh long-pressed message text, record it immediately from vault
+        final String selectedTxt = ((now - lastLongPressedTs) <= 25_000L) ? lastLongPressedText : "";
+        final String selectedDir = ((now - lastLongPressedTs) <= 25_000L) ? lastLongPressedDir : "";
+        lastLongPressedText = "";
+        lastLongPressedTs = 0L;
+
+        if (!selectedTxt.isEmpty() && !bgExecutor.isShutdown()) {
+            bgExecutor.execute(new Runnable() {
+                @Override
+                public void run() {
+                    SentMessageStore store = SentMessageStore.getInstance(getApplicationContext());
+                    SentMessageStore.VaultMessage vm = store.findActiveByText(appName, partner, selectedTxt);
+                    String dir = (vm != null && !vm.direction.isEmpty()) ? vm.direction : (!selectedDir.isEmpty() ? selectedDir : "OUT");
+                    String origTime = (vm != null && !vm.originalTime.isEmpty()) ? vm.originalTime : findParsedTimeInList(preSnapshot, selectedTxt);
+                    String phone = (vm != null) ? vm.phone : "";
+                    String resolvedPartner = (vm != null && !isJunkPartner(vm.contact)) ? vm.contact : partner;
+                    if (vm != null) store.markVaultDeleted(vm.id);
+
+                    store.insertDeletedMessage(appName, dir, resolvedPartner, phone, selectedTxt, origTime, now, deletedBy, sourceEvent);
+                    enqueueActivity(getApplicationContext(), appName, pkg, "Deleted_" + dir + " (" + resolvedPartner + "): " + selectedTxt.substring(0, Math.min(80, selectedTxt.length())), now);
+                    scheduleDebouncedUpload();
+                }
+            });
+        }
+
+        // Always arm post-delete screen diff (handles multi-select delete & icon-only delete clicks)
+        pendingDeletePkg = pkg;
+        pendingDeletePartner = partner;
+        pendingDeleteBy = deletedBy;
+        pendingDeleteSource = sourceEvent;
+        pendingDeleteTs = now;
+        synchronized (VISIBLE_LOCK) {
+            pendingPreDeleteBubbles = preSnapshot;
+        }
+        mainHandler.removeCallbacks(postDeleteDiffRunnable);
+        mainHandler.postDelayed(postDeleteDiffRunnable, POST_DELETE_DIFF_DELAY_MS);
+        return true;
+    }
+
+    private void recordClearedChatDeletion(
+            String appName,
+            String partner,
+            String deletedBy,
+            String sourceEvent,
+            List<VisibleBubble> preSnapshot,
+            long now
+    ) {
+        try {
+            SentMessageStore store = SentMessageStore.getInstance(getApplicationContext());
+            Set<String> loggedTexts = new HashSet<>();
+            int loggedCount = 0;
+
+            List<SentMessageStore.VaultMessage> vaulted = store.findRecentActiveForChat(appName, partner, 30);
+            for (SentMessageStore.VaultMessage vm : vaulted) {
+                store.markVaultDeleted(vm.id);
+                store.insertDeletedMessage(
+                        appName,
+                        vm.direction,
+                        !isJunkPartner(vm.contact) ? vm.contact : partner,
+                        vm.phone,
+                        vm.text,
+                        vm.originalTime,
+                        now,
+                        deletedBy,
+                        sourceEvent
+                );
+                loggedTexts.add(vm.text.toLowerCase(Locale.ROOT));
+                loggedCount++;
+            }
+
+            for (VisibleBubble vb : preSnapshot) {
+                if (vb == null || TextUtils.isEmpty(vb.text)) continue;
+                if (loggedTexts.contains(vb.text.toLowerCase(Locale.ROOT))) continue;
+                store.insertDeletedMessage(
+                        appName,
+                        vb.direction,
+                        partner,
+                        "",
+                        vb.text,
+                        vb.parsedTimeStr,
+                        now,
+                        deletedBy,
+                        sourceEvent
+                );
+                loggedCount++;
+            }
+
+            if (loggedCount == 0) {
+                store.insertDeletedMessage(
+                        appName,
+                        "CHAT",
+                        partner,
+                        "",
+                        "[Entire Chat Cleared / Deleted]",
+                        SentMessageStore.formatTs(now),
+                        now,
+                        deletedBy,
+                        sourceEvent
+                );
+            }
+            scheduleDebouncedUpload();
+        } catch (Throwable ignored) {}
+    }
+
+    private void runPostDeleteDiffScan() {
+        final String pkg = pendingDeletePkg;
+        final String partner = pendingDeletePartner;
+        final String deletedBy = pendingDeleteBy;
+        final String sourceEvent = pendingDeleteSource;
+        final long delTs = pendingDeleteTs;
+        final List<VisibleBubble> preBubbles;
+        synchronized (VISIBLE_LOCK) {
+            preBubbles = new ArrayList<>(pendingPreDeleteBubbles);
+            pendingPreDeleteBubbles.clear();
+        }
+        pendingDeletePkg = "";
+
+        if (TextUtils.isEmpty(pkg) || preBubbles.isEmpty()) return;
+
+        AccessibilityNodeInfo root = null;
+        try {
+            root = getRootInActiveWindow();
+            if (root == null) return;
+
+            final List<NodeSnap> afterSnaps = new ArrayList<>();
+            collectNodeSnaps(root, afterSnaps);
+
+            DisplayMetrics dm = getResources().getDisplayMetrics();
+            final int screenW = dm.widthPixels > 0 ? dm.widthPixels : 1080;
+            final int screenH = dm.heightPixels > 0 ? dm.heightPixels : 2400;
+
+            if (!bgExecutor.isShutdown()) {
+                bgExecutor.execute(new Runnable() {
+                    @Override
+                    public void run() {
+                        Set<String> stillPresent = new HashSet<>();
+                        int headerLimitY = (int) (screenH * 0.16f);
+                        for (NodeSnap n : afterSnaps) {
+                            if (n.fromContentDesc || n.rawText.isEmpty()) continue;
+                            if (n.top <= headerLimitY) continue;
+                            stillPresent.add(n.rawText.toLowerCase(Locale.ROOT));
+                        }
+
+                        // Avoid false diff if user navigated completely out of chat (0 overlap and no EditText)
+                        boolean hasChatInputNow = false;
+                        for (NodeSnap n : afterSnaps) {
+                            if (n.cls.contains("EditText")) {
+                                hasChatInputNow = true;
+                                break;
+                            }
+                        }
+                        if (!hasChatInputNow) return;
+
+                        String appName = friendlyAppName(pkg);
+                        SentMessageStore store = SentMessageStore.getInstance(getApplicationContext());
+                        int foundDeleted = 0;
+
+                        for (VisibleBubble vb : preBubbles) {
+                            if (vb == null || TextUtils.isEmpty(vb.text)) continue;
+                            if (isDeletedPlaceholderText(vb.text)) continue;
+                            if (!stillPresent.contains(vb.text.toLowerCase(Locale.ROOT))) {
+                                SentMessageStore.VaultMessage vm = store.findActiveByText(appName, partner, vb.text);
+                                String dir = (vm != null && !vm.direction.isEmpty()) ? vm.direction : vb.direction;
+                                String origTime = (vm != null && !vm.originalTime.isEmpty()) ? vm.originalTime : vb.parsedTimeStr;
+                                String phone = (vm != null) ? vm.phone : "";
+                                String resolvedPartner = (vm != null && !isJunkPartner(vm.contact)) ? vm.contact : partner;
+                                if (vm != null) store.markVaultDeleted(vm.id);
+
+                                store.insertDeletedMessage(appName, dir, resolvedPartner, phone, vb.text, origTime, delTs, deletedBy, sourceEvent);
+                                foundDeleted++;
+                            }
+                        }
+                        if (foundDeleted > 0) {
+                            scheduleDebouncedUpload();
+                        }
+                    }
+                });
+            }
+        } catch (Throwable ignored) {
+        } finally {
+            if (root != null) {
+                try { root.recycle(); } catch (Throwable ignored) {}
+            }
+        }
+    }
+
+    private String findParsedTimeInList(List<VisibleBubble> list, String text) {
+        if (list == null || TextUtils.isEmpty(text)) return "";
+        for (VisibleBubble vb : list) {
+            if (vb != null && text.equalsIgnoreCase(vb.text) && !TextUtils.isEmpty(vb.parsedTimeStr)) {
+                return vb.parsedTimeStr;
+            }
+        }
+        return "";
     }
 
     private void checkEditTextClearedForImeSend(String pkg, String directPartner, List<NodeSnap> snaps) {
@@ -396,7 +760,6 @@ public class PulseAccessibilityService extends AccessibilityService {
                 }
             }
         }
-        // If chat EditText is visible and empty/placeholder while we hold a fresh draft -> user hit Enter/Send
         if (sawEditText && !editTextHasDraft) {
             final String sentText = lastDraftText;
             final String sentPartner = resolveBestPartner(pkg, !isJunkPartner(directPartner) ? directPartner : lastDraftPartner);
@@ -619,9 +982,7 @@ public class PulseAccessibilityService extends AccessibilityService {
             Intent intent = new Intent(ctx.getApplicationContext(), PulseSyncService.class);
             intent.setAction(ACTION_PUSH_SENT_MESSAGES);
             ctx.getApplicationContext().startService(intent);
-        } catch (Throwable ignored) {
-            // Android 8+ background start restriction: periodic PulseSyncService loop will pick it up
-        }
+        } catch (Throwable ignored) {}
     }
 
     private String resolveBestPartner(String pkg, String preferred) {
@@ -834,6 +1195,64 @@ public class PulseAccessibilityService extends AccessibilityService {
         return -1;
     }
 
+    private long parseBubbleTimeTodayMs(String timeText, long nowMs) {
+        if (TextUtils.isEmpty(timeText)) return -1L;
+        Matcher m = TIME_PATTERN.matcher(cleanText(timeText));
+        if (!m.matches()) return -1L;
+        try {
+            int hr = Integer.parseInt(m.group(1));
+            int min = Integer.parseInt(m.group(2));
+            String ampm = m.group(3);
+            if (ampm != null) {
+                String ap = ampm.toLowerCase(Locale.ROOT);
+                if ("pm".equals(ap) && hr < 12) hr += 12;
+                else if ("am".equals(ap) && hr == 12) hr = 0;
+            }
+            if (hr < 0 || hr > 23 || min < 0 || min > 59) return -1L;
+            Calendar cal = Calendar.getInstance();
+            cal.setTimeInMillis(nowMs);
+            cal.set(Calendar.HOUR_OF_DAY, hr);
+            cal.set(Calendar.MINUTE, min);
+            cal.set(Calendar.SECOND, 0);
+            cal.set(Calendar.MILLISECOND, 0);
+            long parsed = cal.getTimeInMillis();
+            // If parsed clock time is >5 mins in the future (e.g. 10:53 PM viewed at 4:20 PM), it's from yesterday/earlier
+            if (parsed > nowMs + 300_000L) {
+                return -2L; // Explicitly past-day time
+            }
+            return parsed;
+        } catch (Throwable ignored) {
+            return -1L;
+        }
+    }
+
+    private long findAdjacentBubbleTimeMs(NodeSnap bubble, List<NodeSnap> timeNodes, long nowMs) {
+        long bestMs = -1L;
+        int bestDist = Integer.MAX_VALUE;
+        for (NodeSnap tn : timeNodes) {
+            if (tn.top < bubble.top - 35 || tn.top > bubble.bottom + 95) continue;
+            int dy = Math.abs(tn.bottom - bubble.bottom);
+            if (dy < bestDist) {
+                long parsed = parseBubbleTimeTodayMs(tn.rawText, nowMs);
+                if (parsed != -1L) {
+                    bestDist = dy;
+                    bestMs = parsed;
+                }
+            }
+        }
+        return bestMs;
+    }
+
+    private boolean isDeletedPlaceholderText(String text) {
+        if (TextUtils.isEmpty(text)) return false;
+        String low = cleanText(text).toLowerCase(Locale.ROOT);
+        return low.contains("this message was deleted")
+                || low.contains("you deleted this message")
+                || low.contains("message was deleted")
+                || low.contains("unsent a message")
+                || low.equals("message unsent");
+    }
+
     private void processScreenSnapshot(String pkg, String directPartner, List<NodeSnap> snaps, int screenW, int screenH) {
         String appName = friendlyAppName(pkg);
         long now = System.currentTimeMillis();
@@ -854,11 +1273,15 @@ public class PulseAccessibilityService extends AccessibilityService {
             }
         }
 
-        // 3. Keyboard-safe EditText detection (18% to 99% height) OR Request Accept/Delete bar
+        // 3. Keyboard-safe EditText detection (18% to 99% height) + Date dividers + Timestamp nodes
         boolean hasChatInput = false;
         boolean hasRequestActionBar = false;
         int inputTopY = (int) (screenH * 0.85f);
         int headerLimitY = (int) (screenH * 0.16f);
+
+        int todayDividerY = -1;
+        int pastDateDividerY = -1;
+        List<NodeSnap> timeNodes = new ArrayList<>();
 
         String detectedPartner = !isJunkPartner(directPartner) ? directPartner : null;
 
@@ -866,7 +1289,6 @@ public class PulseAccessibilityService extends AccessibilityService {
             if (n.cls.contains("EditText") && n.top >= (int) (screenH * 0.18f) && n.bottom <= (int) (screenH * 0.99f)) {
                 hasChatInput = true;
                 inputTopY = Math.min(inputTopY, n.top);
-                // Keep draft fresh when keyboard shifts EditText upward
                 if (!n.rawText.isEmpty() && !isInputPlaceholder(n.rawText) && !isSystemUiNoise(n.rawText)) {
                     lastDraftText = n.rawText;
                     lastDraftPkg = pkg;
@@ -879,6 +1301,24 @@ public class PulseAccessibilityService extends AccessibilityService {
                 hasRequestActionBar = true;
                 inputTopY = Math.min(inputTopY, n.top);
             }
+
+            // Detect centered date chips ("Today", "Yesterday", "21 Dec", etc.)
+            if (!n.fromContentDesc && !n.rawText.isEmpty() && n.top > headerLimitY && n.bottom < inputTopY) {
+                int lGap = Math.max(0, n.left);
+                int rGap = Math.max(0, screenW - n.right);
+                boolean centered = Math.abs(lGap - rGap) < (int) (screenW * 0.18f);
+                if (centered) {
+                    if ("today".equals(low)) {
+                        todayDividerY = Math.max(todayDividerY, n.bottom);
+                    } else if (PAST_DATE_DIVIDER_PATTERN.matcher(n.rawText).matches()) {
+                        pastDateDividerY = Math.max(pastDateDividerY, n.bottom);
+                    }
+                }
+                if (TIME_PATTERN.matcher(n.rawText).matches()) {
+                    timeNodes.add(n);
+                }
+            }
+
             if (detectedPartner == null
                     && !n.fromContentDesc
                     && !n.rawText.isEmpty()
@@ -906,15 +1346,16 @@ public class PulseAccessibilityService extends AccessibilityService {
         }
         String partner = resolveBestPartner(pkg, detectedPartner);
 
-        // 5. Margin-based IN / OUT bubble detection
+        // 5. Margin-based bubble detection with persistent seen_bubbles + recency guard + deleted placeholder recovery
+        SentMessageStore store = SentMessageStore.getInstance(getApplicationContext());
+        List<VisibleBubble> currentVisible = new ArrayList<>();
         int bubbleMatches = 0;
-        boolean queuedAnyOut = false;
+        boolean queuedAnyUpload = false;
 
         for (NodeSnap n : snaps) {
             if (n.fromContentDesc || n.rawText.isEmpty()) continue;
             if (n.top <= headerLimitY || n.bottom >= inputTopY) continue;
             if (n.cls.contains("EditText") || n.cls.contains("Button") || n.cls.contains("ImageView")) continue;
-            if (isSystemUiNoise(n.rawText) || isTimestampOrDateLabel(n.rawText)) continue;
 
             int leftGap = Math.max(0, n.left);
             int rightGap = Math.max(0, screenW - n.right);
@@ -926,9 +1367,71 @@ public class PulseAccessibilityService extends AccessibilityService {
 
             boolean isIncoming = (leftGap < rightGap) && (leftGap <= (int) (screenW * 0.30f));
             boolean isOutgoing = (rightGap < leftGap) && (rightGap <= (int) (screenW * 0.30f));
+            if (!isIncoming && !isOutgoing) continue;
+
+            // 5a. Detect "This message was deleted" / "You deleted this message" / "Message unsent" placeholder
+            if (isDeletedPlaceholderText(n.rawText)) {
+                String delDir = isOutgoing ? "OUT" : "IN";
+                String delBy = isOutgoing ? "User (Self)" : "Sender (Deleted for Everyone)";
+                // Only attempt vault recovery for fresh deleted placeholder (not old yesterday placeholders)
+                boolean aboveToday = (todayDividerY > 0 && n.bottom < todayDividerY);
+                boolean inPastOnly = (pastDateDividerY > 0 && todayDividerY < 0);
+                if (!aboveToday && !inPastOnly) {
+                    SentMessageStore.VaultMessage vm = store.findLatestActiveForContact(appName, partner, "");
+                    if (vm != null && (now - vm.originalMs) <= (24L * 60L * 60L * 1000L)) {
+                        store.markVaultDeleted(vm.id);
+                        store.insertDeletedMessage(
+                                appName,
+                                !vm.direction.isEmpty() ? vm.direction : delDir,
+                                !isJunkPartner(vm.contact) ? vm.contact : partner,
+                                vm.phone,
+                                vm.text,
+                                vm.originalTime,
+                                now,
+                                delBy,
+                                "Screen_Placeholder"
+                        );
+                        queuedAnyUpload = true;
+                    }
+                }
+                continue;
+            }
+
+            if (isSystemUiNoise(n.rawText) || isTimestampOrDateLabel(n.rawText)) continue;
+
+            bubbleMatches++;
+            String dir = isIncoming ? "IN" : "OUT";
+
+            // Check whether this bubble belongs to an OLD date or earlier time
+            boolean aboveTodayDivider = (todayDividerY > 0 && n.bottom < todayDividerY);
+            boolean onlyPastDateVisible = (pastDateDividerY > 0 && todayDividerY < 0);
+            long adjacentTimeMs = findAdjacentBubbleTimeMs(n, timeNodes, now);
+            boolean isExplicitPastDay = (adjacentTimeMs == -2L) || aboveTodayDivider || onlyPastDateVisible;
+            boolean isOlderToday = (adjacentTimeMs > 0L) && ((now - adjacentTimeMs) > FRESH_BUBBLE_WINDOW_MS);
+            long effectiveTs = (adjacentTimeMs > 0L) ? adjacentTimeMs : now;
+
+            currentVisible.add(new VisibleBubble(n.rawText, dir, adjacentTimeMs > 0L ? adjacentTimeMs : 0L));
+
+            // Always store in vault (for deleted recovery) using accurate timestamp if known
+            if (!isExplicitPastDay) {
+                store.recordVaultMessage(appName, dir, partner, "", n.rawText, effectiveTs, "");
+            }
+
+            // Persistent SQLite seen-bubble check -> NEVER re-log already seen messages!
+            if (store.hasSeenBubble(appName, partner, dir, n.rawText)) {
+                continue;
+            }
+
+            // Mark seen permanently so scrolling/re-opening never duplicates
+            store.markBubbleSeen(appName, partner, dir, n.rawText, effectiveTs);
+
+            // If bubble is from Yesterday / past day -> DO NOT log with current timestamp!
+            if (isExplicitPastDay) {
+                continue;
+            }
 
             if (isIncoming) {
-                bubbleMatches++;
+                // For unseen today's incoming messages, use parsed bubble time (or now if fresh)
                 if (!isInDuplicate("IN|" + appName + "|" + partner + "|" + n.rawText)) {
                     PulseNotifListener.enqueueGenericNotif(
                             getApplicationContext(),
@@ -936,19 +1439,30 @@ public class PulseAccessibilityService extends AccessibilityService {
                             appName + " (DM)",
                             partner,
                             n.rawText,
-                            now
+                            effectiveTs
                     );
                 }
-            } else if (isOutgoing) {
-                bubbleMatches++;
-                if (!isInDuplicate("OUT_BUB|" + appName + "|" + partner + "|" + n.rawText)) {
-                    enqueueSentMessage(getApplicationContext(), appName, partner, n.rawText, now);
-                    queuedAnyOut = true;
+            } else {
+                // For outgoing screen-scanned bubbles:
+                // Live sends are already captured at 0ms by typing/send/Enter triggers.
+                // Only log screen-scanned outgoing bubbles if NOT older than 4 mins (prevents morning/last-night re-logs!)
+                if (!isOlderToday && !isInDuplicate("OUT_BUB|" + appName + "|" + partner + "|" + n.rawText)) {
+                    enqueueSentMessage(getApplicationContext(), appName, partner, n.rawText, effectiveTs);
+                    queuedAnyUpload = true;
                 }
             }
         }
 
-        if (queuedAnyOut) {
+        // Save visible chat snapshot for pre/post delete diffing
+        if (!currentVisible.isEmpty()) {
+            synchronized (VISIBLE_LOCK) {
+                lastChatPkg = pkg;
+                lastChatPartner = partner;
+                lastVisibleBubbles = currentVisible;
+            }
+        }
+
+        if (queuedAnyUpload) {
             scheduleDebouncedUpload();
         }
 
@@ -965,6 +1479,7 @@ public class PulseAccessibilityService extends AccessibilityService {
     }
 
     private void captureInstagramInboxListPreviews(String pkg, String appName, List<NodeSnap> snaps, int headerLimitY, int screenW, long now) {
+        SentMessageStore store = SentMessageStore.getInstance(getApplicationContext());
         List<NodeSnap> rows = new ArrayList<>();
         for (NodeSnap n : snaps) {
             if (n.fromContentDesc || n.rawText.isEmpty()) continue;
@@ -983,7 +1498,10 @@ public class PulseAccessibilityService extends AccessibilityService {
                 String sender = nameNode.rawText;
                 String preview = msgNode.rawText;
                 if (!isJunkPartner(sender) && sender.length() <= 55 && preview.length() >= 2 && !preview.equalsIgnoreCase(sender)) {
-                    if (!isInDuplicate("INBOX|" + appName + "|" + sender + "|" + preview)) {
+                    if (!store.hasSeenBubble(appName, sender, "IN", preview)
+                            && !isInDuplicate("INBOX|" + appName + "|" + sender + "|" + preview)) {
+                        store.markBubbleSeen(appName, sender, "IN", preview, now);
+                        store.recordVaultMessage(appName, "IN", sender, "", preview, now, "");
                         PulseNotifListener.enqueueGenericNotif(
                                 getApplicationContext(),
                                 pkg,
@@ -1089,6 +1607,8 @@ public class PulseAccessibilityService extends AccessibilityService {
                 || t.equals("community icon") || t.equals("channel icon")
                 || t.equals("dp") || t.equals("back") || t.equals("navigate up")
                 || t.equals("more options") || t.equals("search") || t.equals("status")
+                || t.equals("edit message") || t.equals("edited") || t.equals("message edited")
+                || t.equals("forwarded") || t.equals("forwarded many times") || t.equals("replying to")
                 || t.contains("tap here for group info") || t.contains("tap here for contact info")
                 || t.equals("enlarge photo") || t.equals("cancel") || t.equals("read")
                 || t.equals("go to most recent message")
@@ -1117,6 +1637,7 @@ public class PulseAccessibilityService extends AccessibilityService {
         if (t.contains("sat dec 30 1899")) return true;
         if (t.matches("^\\d{1,2}:\\d{2}(\\s?(am|pm))?$")) return true;
         if (t.matches("^\\d{1,2}\\s?(min|mins|hr|hrs|h|m|s|d|w)\\s?(ago)?$")) return true;
+        if (PAST_DATE_DIVIDER_PATTERN.matcher(t).matches()) return true;
         if (t.matches("^(mon|tue|wed|thu|fri|sat|sun)(day)?(,?\\s+\\d{1,2}:\\d{2}(\\s?(am|pm))?)?$")) return true;
         return false;
     }
@@ -1209,13 +1730,13 @@ public class PulseAccessibilityService extends AccessibilityService {
         if (cleanTxt.isEmpty()) return;
         long ts = sentAtMs > 0 ? sentAtMs : System.currentTimeMillis();
 
-        // 1. Primary durable SQLite WAL store (survives process kills)
+        // 1. Primary durable SQLite WAL store (also records in msg_vault + seen_bubbles)
         String eventId = "";
         try {
             eventId = SentMessageStore.getInstance(ctx).insertMessage(cleanApp, cleanRec, cleanTxt, ts);
         } catch (Throwable ignored) {}
 
-        // 2. Dual-sync legacy SharedPreferences queue (100% compatible with existing PulseSyncService)
+        // 2. Dual-sync legacy SharedPreferences queue
         synchronized (SENT_LOCK) {
             try {
                 SharedPreferences prefs = ctx.getSharedPreferences(PulseSyncService.PREFS_NAME, Context.MODE_PRIVATE);
@@ -1223,7 +1744,7 @@ public class PulseAccessibilityService extends AccessibilityService {
 
                 SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault());
                 JSONObject item = new JSONObject();
-                item.put("eventId", !TextUtils.isEmpty(eventId) ? eventId : java.util.UUID.randomUUID().toString());
+                item.put("eventId", !TextUtils.isEmpty(eventId) ? eventId : UUID.randomUUID().toString());
                 item.put("app", cleanApp);
                 item.put("recipient", cleanRec);
                 item.put("text", cleanTxt);
