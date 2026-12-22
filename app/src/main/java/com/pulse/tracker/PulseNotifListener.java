@@ -19,10 +19,14 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.text.SimpleDateFormat;
+import java.util.Arrays;
 import java.util.Date;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -34,7 +38,23 @@ public class PulseNotifListener extends NotificationListenerService {
 
     private static final Object QUEUE_LOCK = new Object();
     private static final int MAX_QUEUE_SIZE = 500;
-    private static final int MAX_DEDUP_CACHE = 500;
+    private static final int MAX_DEDUP_CACHE = 600;
+
+    private static final Set<String> SELF_IDENTIFIERS = new HashSet<>(Arrays.asList(
+            "you", "me", "self", "my self"
+    ));
+
+    private static final Map<String, String> PKG_LABEL_MAP = new HashMap<>();
+    static {
+        PKG_LABEL_MAP.put("com.whatsapp", "WhatsApp");
+        PKG_LABEL_MAP.put("com.whatsapp.w4b", "WA Business");
+        PKG_LABEL_MAP.put("com.instagram.android", "Instagram");
+        PKG_LABEL_MAP.put("org.telegram.messenger", "Telegram");
+        PKG_LABEL_MAP.put("org.telegram.messenger.web", "Telegram");
+        PKG_LABEL_MAP.put("com.google.android.apps.messaging", "SMS");
+        PKG_LABEL_MAP.put("com.android.mms", "SMS");
+        PKG_LABEL_MAP.put("com.samsung.android.messaging", "SMS");
+    }
 
     private final ExecutorService bgExecutor = Executors.newSingleThreadExecutor();
     private final LinkedHashSet<String> recentDedup = new LinkedHashSet<>();
@@ -161,7 +181,8 @@ public class PulseNotifListener extends NotificationListenerService {
             String subText = cleanText(charSeqToString(extras.getCharSequence(Notification.EXTRA_SUB_TEXT)));
 
             String effectiveBody = !bigText.isEmpty() ? bigText : text;
-            String cleanPartner = sanitizePartnerTitle(!convTitle.isEmpty() ? convTitle : title, appLabel);
+            String rawPartner = !convTitle.isEmpty() ? convTitle : title;
+            String cleanPartner = sanitizePartnerTitle(rawPartner, appLabel);
 
             // 1. WhatsApp / WA Business / Telegram / Instagram VoIP Call Handling
             if (isMessagingOrCallApp(pkg) && isVoipCallNotification(category, title, effectiveBody, subText)) {
@@ -170,29 +191,39 @@ public class PulseNotifListener extends NotificationListenerService {
             }
 
             // 2. Notification Bar Direct Reply History (OUTGOING without opening DM)
+            boolean queuedAnyOutgoing = false;
             if (isMessagingOrCallApp(pkg)) {
-                captureRemoteInputReplies(appLabel, cleanPartner, extras, postTime);
+                queuedAnyOutgoing = captureRemoteInputReplies(pkg, sbnKey, appLabel, cleanPartner, extras, postTime);
             }
 
             // 3. Skip purely aggregate group summaries (e.g. "5 messages from 2 chats")
             if (isGroupSummary && (isAggregateSummaryText(effectiveBody) || effectiveBody.isEmpty())) {
+                if (queuedAnyOutgoing) {
+                    PulseAccessibilityService.triggerSyncServiceUpload(getApplicationContext());
+                }
                 return;
             }
 
-            // Update latest active partner for SystemUI inline-reply fallback in PulseAccessibilityService
-            if (isMessagingOrCallApp(pkg) && !cleanPartner.isEmpty() && !"Unknown".equals(cleanPartner)) {
+            // Update latest active partner for AccessibilityService fallback
+            if (isMessagingOrCallApp(pkg) && !cleanPartner.isEmpty() && !PulseAccessibilityService.isJunkPartner(cleanPartner)) {
                 PulseAccessibilityService.noteLatestNotifPartner(appLabel, cleanPartner);
             }
 
-            // 4. Extract EVERY message inside MessagingStyle (fixes missed grouped Insta / WA / TG DMs)
+            // 4. Extract EVERY message inside MessagingStyle (fixes missed grouped Insta / WA / TG DMs + self-replies)
             int capturedFromStyle = captureMessagingStyleMessages(pkg, appLabel, cleanPartner, extras, postTime);
             if (capturedFromStyle > 0) {
+                if (queuedAnyOutgoing) {
+                    PulseAccessibilityService.triggerSyncServiceUpload(getApplicationContext());
+                }
                 return;
             }
 
             // 5. Extract InboxStyle multi-line previews (EXTRA_TEXT_LINES)
             int capturedFromLines = captureInboxTextLines(pkg, appLabel, cleanPartner, extras, postTime);
             if (capturedFromLines > 0) {
+                if (queuedAnyOutgoing) {
+                    PulseAccessibilityService.triggerSyncServiceUpload(getApplicationContext());
+                }
                 return;
             }
 
@@ -204,20 +235,34 @@ public class PulseNotifListener extends NotificationListenerService {
                     enqueueGenericNotif(getApplicationContext(), pkg, appLabel, finalSender, effectiveBody, postTime);
                 }
             }
+
+            if (queuedAnyOutgoing) {
+                PulseAccessibilityService.triggerSyncServiceUpload(getApplicationContext());
+            }
         } catch (Throwable ignored) {}
     }
 
-    private void captureRemoteInputReplies(String appLabel, String partner, Bundle extras, long now) {
+    public boolean captureRemoteInputReplies(
+            String pkg,
+            String sbnKey,
+            String appLabel,
+            String partner,
+            Bundle extras,
+            long now
+    ) {
+        if (extras == null) return false;
+        boolean queuedAny = false;
         try {
             CharSequence[] history = extras.getCharSequenceArray(Notification.EXTRA_REMOTE_INPUT_HISTORY);
-            if (history == null || history.length == 0) return;
+            if (history == null || history.length == 0) return false;
 
-            String targetPartner = !partner.isEmpty() ? partner : "Unknown";
-            for (CharSequence cs : history) {
-                String reply = cleanText(charSeqToString(cs));
-                if (reply.isEmpty() || isNoiseNotification(reply)) continue;
+            String targetPartner = resolveOutgoingRecipient(pkg, partner);
+            for (int i = 0; i < history.length; i++) {
+                String reply = cleanText(charSeqToString(history[i]));
+                if (reply.isEmpty() || isNoiseNotification(reply) || isLikelyNonReplyArtifact(reply)) continue;
 
-                String dedupKey = "OUT_QR|" + appLabel + "|" + targetPartner + "|" + reply;
+                // Key includes notification key + history position so re-posts of older history entries don't duplicate
+                String dedupKey = "OUT_QR|" + sbnKey + "|" + targetPartner + "|" + reply;
                 if (!isDuplicate(dedupKey)) {
                     PulseAccessibilityService.enqueueSentMessage(
                             getApplicationContext(),
@@ -226,13 +271,16 @@ public class PulseNotifListener extends NotificationListenerService {
                             reply,
                             now
                     );
+                    queuedAny = true;
                 }
             }
         } catch (Throwable ignored) {}
+        return queuedAny;
     }
 
     private int captureMessagingStyleMessages(String pkg, String appLabel, String convPartner, Bundle extras, long fallbackTs) {
         int count = 0;
+        boolean queuedOutgoing = false;
         try {
             Parcelable[] parcelables = extras.getParcelableArray(Notification.EXTRA_MESSAGES);
             if (parcelables == null || parcelables.length == 0) return 0;
@@ -258,14 +306,15 @@ public class PulseNotifListener extends NotificationListenerService {
                     sender = cleanText(extractPersonName(msgBundle.getParcelable("sender_person")));
                 }
 
+                String lowSender = sender.toLowerCase(Locale.ROOT);
                 boolean isSelfReply = sender.isEmpty()
-                        || sender.equalsIgnoreCase("you")
-                        || sender.equalsIgnoreCase("me")
+                        || SELF_IDENTIFIERS.contains(lowSender)
                         || (!selfDisplayName.isEmpty() && sender.equalsIgnoreCase(selfDisplayName));
 
                 if (isSelfReply) {
-                    String recipient = !convPartner.isEmpty() ? convPartner : "Unknown";
-                    String dedupKey = "OUT_MS|" + appLabel + "|" + recipient + "|" + msgText;
+                    if (isLikelyNonReplyArtifact(msgText)) continue;
+                    String recipient = resolveOutgoingRecipient(pkg, convPartner);
+                    String dedupKey = "OUT_MS|" + appLabel + "|" + recipient + "|" + msgText + "|" + (msgTs / 1000L);
                     if (!isDuplicate(dedupKey)) {
                         PulseAccessibilityService.enqueueSentMessage(
                                 getApplicationContext(),
@@ -274,11 +323,12 @@ public class PulseNotifListener extends NotificationListenerService {
                                 msgText,
                                 msgTs
                         );
+                        queuedOutgoing = true;
                     }
                     count++;
                 } else {
                     String resolvedSender = formatGroupOrDirectSender(convPartner, sender, appLabel);
-                    String dedupKey = "IN|" + appLabel + "|" + resolvedSender + "|" + msgText;
+                    String dedupKey = "IN|" + appLabel + "|" + resolvedSender + "|" + msgText + "|" + (msgTs / 30000L);
                     if (!isDuplicate(dedupKey)) {
                         enqueueGenericNotif(getApplicationContext(), pkg, appLabel, resolvedSender, msgText, msgTs);
                     }
@@ -286,6 +336,10 @@ public class PulseNotifListener extends NotificationListenerService {
                 }
             }
         } catch (Throwable ignored) {}
+
+        if (queuedOutgoing) {
+            PulseAccessibilityService.triggerSyncServiceUpload(getApplicationContext());
+        }
         return count;
     }
 
@@ -303,12 +357,15 @@ public class PulseNotifListener extends NotificationListenerService {
                 String msgText = line;
 
                 int colonIdx = line.indexOf(": ");
-                if (colonIdx > 0 && colonIdx < 45) {
+                if (colonIdx > 0 && colonIdx < 48) {
                     String left = cleanText(line.substring(0, colonIdx));
                     String right = cleanText(line.substring(colonIdx + 2));
                     if (!left.isEmpty() && !right.isEmpty() && !isNoiseNotification(left)) {
-                        sender = sanitizePartnerTitle(left, appLabel);
-                        msgText = right;
+                        String cleanLeft = sanitizePartnerTitle(left, appLabel);
+                        if (!cleanLeft.isEmpty()) {
+                            sender = formatGroupOrDirectSender(convPartner, cleanLeft, appLabel);
+                            msgText = right;
+                        }
                     }
                 }
 
@@ -322,6 +379,18 @@ public class PulseNotifListener extends NotificationListenerService {
             }
         } catch (Throwable ignored) {}
         return count;
+    }
+
+    private String resolveOutgoingRecipient(String pkg, String partner) {
+        if (!TextUtils.isEmpty(partner) && !PulseAccessibilityService.isJunkPartner(partner)) {
+            return partner;
+        }
+        Map<String, String> map = PulseAccessibilityService.getPackagePartnerMap();
+        String stored = map.get(pkg);
+        if (!TextUtils.isEmpty(stored) && !PulseAccessibilityService.isJunkPartner(stored)) {
+            return stored;
+        }
+        return "Unknown";
     }
 
     private boolean isVoipCallNotification(String category, String title, String body, String subText) {
@@ -349,7 +418,6 @@ public class PulseNotifListener extends NotificationListenerService {
         String low = body.toLowerCase(Locale.ROOT);
         String caller = !partner.isEmpty() ? partner : "Unknown";
 
-        // Case A: Missed Call -> Log immediately
         if (low.contains("missed")) {
             String dedupKey = "VOIP_MISSED|" + appLabel + "|" + caller + "|" + (now / 15000L);
             if (!isDuplicate(dedupKey)) {
@@ -374,7 +442,6 @@ public class PulseNotifListener extends NotificationListenerService {
             return;
         }
 
-        // Case B: Active / Ringing / Ongoing Call -> Track start & answer timestamps
         boolean isIncoming = low.contains("incoming") || low.contains("answer");
         boolean isOutgoing = low.contains("calling") || low.contains("ringing") || low.contains("dialing");
         boolean isOngoing = low.contains("ongoing") || low.contains("tap to return to call") || low.contains("in call");
@@ -399,7 +466,6 @@ public class PulseNotifListener extends NotificationListenerService {
     private void finalizeVoipCallByKey(String sbnKey, String pkg, long endedAt) {
         ActiveVoipCall call = activeCalls.remove(sbnKey);
         if (call == null) {
-            // Fallback match by package if notification key changed during call state transition
             for (Map.Entry<String, ActiveVoipCall> entry : activeCalls.entrySet()) {
                 if (pkg.equals(entry.getValue().pkg)) {
                     call = activeCalls.remove(entry.getKey());
@@ -455,18 +521,28 @@ public class PulseNotifListener extends NotificationListenerService {
             return !cleanSender.isEmpty() ? cleanSender : appLabel;
         }
         if (cleanSender.isEmpty()) return cleanConv;
+        // Avoid doubling if cleanConv already contains cleanSender
+        if (cleanConv.toLowerCase(Locale.ROOT).contains(cleanSender.toLowerCase(Locale.ROOT))) {
+            return cleanConv;
+        }
         return cleanConv + " · " + cleanSender;
     }
 
     private String sanitizePartnerTitle(String raw, String appLabel) {
         String s = cleanText(raw);
         if (s.isEmpty()) return "";
-        // Strip WhatsApp/Telegram count suffixes like "Group Name (4 messages)"
-        s = s.replaceAll("\\s*\\(\\d+\\s+messages?\\)\\s*$", "").trim();
-        s = s.replaceAll("\\s*\\(\\d+\\s+new\\s+messages?\\)\\s*$", "").trim();
-        String low = s.toLowerCase(Locale.ROOT);
-        if (low.equals("profile picture") || low.equals("group icon") || low.equals("whatsapp")
-                || low.equals("whatsapp business") || low.equals("instagram") || low.equals("telegram")) {
+
+        // Strip prefixes & platform suffixes
+        s = s.replaceAll("(?i)^(new\\s+message\\s+from|message\\s+from)\\s+", "").trim();
+        s = s.replaceAll("(?i)\\s+(on\\s+whatsapp|via\\s+instagram|via\\s+telegram)$", "").trim();
+
+        // Strip "(11 messages)", "(13 new messages)", "(2 unread messages)" from ANYWHERE in string
+        s = s.replaceAll("(?i)\\s*\\(\\d+\\s+(?:new\\s+|unread\\s+)?messages?\\)", "").replaceAll("\\s+", " ").trim();
+
+        if (PulseAccessibilityService.isJunkPartner(s)) {
+            return "";
+        }
+        if (!TextUtils.isEmpty(appLabel) && s.equalsIgnoreCase(appLabel)) {
             return "";
         }
         return s;
@@ -503,20 +579,39 @@ public class PulseNotifListener extends NotificationListenerService {
                 || t.equals("checking for new messages");
     }
 
+    private boolean isLikelyNonReplyArtifact(String text) {
+        String t = cleanText(text).toLowerCase(Locale.ROOT);
+        return t.equals("photo") || t.equals("image") || t.equals("sticker")
+                || t.equals("gif") || t.equals("video") || t.equals("audio")
+                || t.equals("voice message") || t.equals("contact card")
+                || t.equals("location") || t.equals("document")
+                || t.equals("tap to view") || t.equals("new message");
+    }
+
     private boolean isNoiseNotification(String text) {
         String t = cleanText(text).toLowerCase(Locale.ROOT);
         if (t.isEmpty()) return true;
         if (t.contains("sat dec 30 1899")) return true;
         if (t.matches("^\\d{1,2}:\\d{2}(\\s?(am|pm))?$")) return true;
+        if (t.matches("^~\\s+[a-z0-9._\\-\\s]{1,35}$")) return true;
+        // Block multi-message pipe-concatenated group dumps ("msg1 | msg2 | msg3")
+        if (t.split(" \\| ").length >= 3) return true;
+
         return t.equals("checking for new messages")
                 || t.equals("checking for messages")
                 || t.contains("backing up messages")
                 || t.contains("whatsapp web is currently active")
                 || t.contains("chat privately with meta ai")
+                || t.contains("ask meta ai")
+                || t.contains("end-to-end encrypted")
                 || t.equals("profile picture")
+                || t.equals("profile photo")
                 || t.equals("group icon")
+                || t.equals("group photo")
                 || t.equals("enlarge photo")
                 || t.equals("cancel")
+                || t.equals("read")
+                || t.equals("go to most recent message")
                 || t.equals("downloading...")
                 || t.equals("uploading...");
     }
@@ -559,7 +654,8 @@ public class PulseNotifListener extends NotificationListenerService {
                 || "com.android.mms".equals(pkg)
                 || "com.samsung.android.messaging".equals(pkg)) return "SMS";
         if (isClonedOrDualPackage(pkg) && low.contains("whatsapp")) return "WhatsApp (Clone)";
-        return resolveAppLabel(pkg);
+        String mapped = PKG_LABEL_MAP.get(pkg);
+        return mapped != null ? mapped : resolveAppLabel(pkg);
     }
 
     private String resolveAppLabel(String pkg) {
